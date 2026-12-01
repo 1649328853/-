@@ -1,4 +1,10 @@
-export type Role = 'employee' | 'manager'
+export type Role = 'admin' | 'manager' | 'employee'
+
+export interface ManagerAccount {
+  id: string
+  name: string
+  employeeIds: string[]
+}
 
 export interface Employee {
   id: string
@@ -44,6 +50,7 @@ export interface Session {
 export interface AppData {
   employees: Employee[]
   reports: Report[]
+  managers?: ManagerAccount[]
   session: Session | null
 }
 

@@ -1,4 +1,4 @@
-import type { Attachment, Employee, Report, ReportDraft, Role } from './types'
+import type { Attachment, Employee, ManagerAccount, Report, ReportDraft, Role } from './types'
 
 const SESSION_KEY = 'daily-report-session'
 export const MAX_FILE_BYTES = 100 * 1024 * 1024
@@ -13,6 +13,14 @@ export interface SavedSession {
 export interface PublicState {
   employees: Employee[]
   reports: Report[]
+  managers: ManagerAccount[]
+  adminName: string
+}
+
+export interface RosterInfo {
+  employees: Employee[]
+  managers: Array<Pick<ManagerAccount, 'id' | 'name'>>
+  adminName: string
 }
 
 export function readSession(): SavedSession | null {
@@ -20,7 +28,7 @@ export function readSession(): SavedSession | null {
     const raw = sessionStorage.getItem(SESSION_KEY)
     if (!raw) return null
     const value = JSON.parse(raw) as Partial<SavedSession>
-    if (!value || typeof value.token !== 'string' || (value.role !== 'employee' && value.role !== 'manager')) return null
+    if (!value || typeof value.token !== 'string' || (value.role !== 'admin' && value.role !== 'employee' && value.role !== 'manager')) return null
     if (typeof value.name !== 'string' || !value.name.trim()) return null
     return {
       token: value.token,
@@ -38,16 +46,20 @@ export function writeSession(session: SavedSession | null): void {
   else sessionStorage.setItem(SESSION_KEY, JSON.stringify(session))
 }
 
-export async function fetchRoster(): Promise<Employee[]> {
+export async function fetchRoster(): Promise<RosterInfo> {
   const body = await request('/api/roster')
-  return asEmployees(body.employees)
+  return {
+    employees: asEmployees(body.employees),
+    managers: asManagers(body.managers).map(({ id, name }) => ({ id, name })),
+    adminName: typeof body.adminName === 'string' && body.adminName.trim() ? body.adminName.trim() : '管理员',
+  }
 }
 
 export async function login(input: { role: Role; name: string; password: string }): Promise<SavedSession> {
   const body = await request('/api/login', { method: 'POST', json: input })
   const session: SavedSession = {
     token: String(body.token ?? ''),
-    role: body.role === 'manager' ? 'manager' : 'employee',
+    role: body.role === 'admin' || body.role === 'manager' || body.role === 'employee' ? body.role : 'employee',
     name: String(body.name ?? ''),
     employeeId: typeof body.employeeId === 'string' ? body.employeeId : null,
   }
@@ -92,6 +104,18 @@ export async function removeEmployee(token: string, id: string): Promise<PublicS
   return asState(await request(`/api/employees/${encodeURIComponent(id)}/remove`, { method: 'POST', token }))
 }
 
+export async function addManager(token: string, name: string): Promise<PublicState> {
+  return asState(await request('/api/managers', { method: 'POST', token, json: { name } }))
+}
+
+export async function removeManager(token: string, id: string): Promise<PublicState> {
+  return asState(await request(`/api/managers/${encodeURIComponent(id)}/remove`, { method: 'POST', token }))
+}
+
+export async function setAssignments(token: string, id: string, employeeIds: string[]): Promise<PublicState> {
+  return asState(await request(`/api/managers/${encodeURIComponent(id)}/assignments`, { method: 'POST', token, json: { employeeIds } }))
+}
+
 export async function changePassword(token: string, current: string, next: string): Promise<void> {
   await request('/api/password', { method: 'POST', token, json: { current, next } })
 }
@@ -119,7 +143,27 @@ async function request(
 }
 
 function asState(value: Record<string, unknown>): PublicState {
-  return { employees: asEmployees(value.employees), reports: asReports(value.reports) }
+  return {
+    employees: asEmployees(value.employees),
+    reports: asReports(value.reports),
+    managers: asManagers(value.managers),
+    adminName: typeof value.adminName === 'string' ? value.adminName : '管理员',
+  }
+}
+
+function asManagers(value: unknown): ManagerAccount[] {
+  if (!Array.isArray(value)) return []
+  const managers: ManagerAccount[] = []
+  for (const item of value) {
+    if (!item || typeof item !== 'object') continue
+    const manager = item as Partial<ManagerAccount>
+    if (typeof manager.id !== 'string' || typeof manager.name !== 'string' || !manager.name.trim()) continue
+    const employeeIds = Array.isArray(manager.employeeIds)
+      ? manager.employeeIds.filter((id): id is string => typeof id === 'string' && id.length > 0)
+      : []
+    managers.push({ id: manager.id, name: manager.name.trim(), employeeIds })
+  }
+  return managers
 }
 
 function asEmployees(value: unknown): Employee[] {

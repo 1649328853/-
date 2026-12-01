@@ -1,17 +1,23 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import type { Employee, Role } from '../types'
 
-interface HomeScreenProps {
-  employees: Employee[]
-  bootError: string
-  onEmployee: (name: string, password: string) => Promise<string | undefined>
-  onManager: (name: string, password: string) => Promise<string | undefined>
+interface NamedPerson {
+  id: string
+  name: string
 }
 
-export function HomeScreen({ employees, bootError, onEmployee, onManager }: HomeScreenProps) {
+interface HomeScreenProps {
+  employees: Employee[]
+  managers: NamedPerson[]
+  adminName: string
+  bootError: string
+  onEnter: (role: Role, name: string, password: string) => Promise<string | undefined>
+}
+
+export function HomeScreen({ employees, managers, adminName, bootError, onEnter }: HomeScreenProps) {
   const [role, setRole] = useState<Role>('employee')
   const [pick, setPick] = useState(employees[0]?.id ?? '')
-  const [managerName, setManagerName] = useState('Gian')
+  const [managerId, setManagerId] = useState(managers[0]?.id ?? '')
   const [password, setPassword] = useState('')
   const [error, setError] = useState(bootError)
   const [pending, setPending] = useState(false)
@@ -20,9 +26,14 @@ export function HomeScreen({ employees, bootError, onEmployee, onManager }: Home
     if (!employees.some((item) => item.id === pick) && employees[0]) setPick(employees[0].id)
   }, [employees, pick])
 
+  useEffect(() => {
+    if (!managers.some((item) => item.id === managerId) && managers[0]) setManagerId(managers[0].id)
+  }, [managers, managerId])
+
   const selected = employees.find((item) => item.id === pick) ?? employees[0]
-  const employeeName = selected?.name ?? ''
-  const ready = role === 'manager' ? managerName.trim().length > 0 : employeeName.length > 0
+  const selectedManager = managers.find((item) => item.id === managerId) ?? managers[0]
+  const name = role === 'admin' ? adminName : role === 'manager' ? (selectedManager?.name ?? '') : (selected?.name ?? '')
+  const ready = name.length > 0
 
   function onSubmit(event: FormEvent) {
     event.preventDefault()
@@ -32,7 +43,7 @@ export function HomeScreen({ employees, bootError, onEmployee, onManager }: Home
     }
     setPending(true)
     void (async () => {
-      const nextError = role === 'manager' ? await onManager(managerName, password) : await onEmployee(employeeName, password)
+      const nextError = await onEnter(role, name, password)
       setError(nextError ?? '')
       setPending(false)
     })()
@@ -47,41 +58,53 @@ export function HomeScreen({ employees, bootError, onEmployee, onManager }: Home
         <form onSubmit={onSubmit}>
           <fieldset>
             <legend>身份</legend>
-            <div className="choices">
-              <label className={role === 'employee' ? 'choice on' : 'choice'}>
-                <input
-                  type="radio"
-                  name="role"
-                  value="employee"
-                  checked={role === 'employee'}
-                  onChange={() => setRole('employee')}
-                />
-                员工
+            <div className="choices roles">
+              <label className={role === 'admin' ? 'choice on' : 'choice'}>
+                <input type="radio" name="role" value="admin" checked={role === 'admin'} onChange={() => setRole('admin')} />
+                管理员
               </label>
               <label className={role === 'manager' ? 'choice on' : 'choice'}>
-                <input
-                  type="radio"
-                  name="role"
-                  value="manager"
-                  checked={role === 'manager'}
-                  onChange={() => setRole('manager')}
-                />
+                <input type="radio" name="role" value="manager" checked={role === 'manager'} onChange={() => setRole('manager')} />
                 上级
+              </label>
+              <label className={role === 'employee' ? 'choice on' : 'choice'}>
+                <input type="radio" name="role" value="employee" checked={role === 'employee'} onChange={() => setRole('employee')} />
+                员工
               </label>
             </div>
           </fieldset>
+
+          {role === 'admin' ? (
+            <label className="field">
+              <span>姓名</span>
+              <input data-testid="admin-name" value={adminName} readOnly />
+            </label>
+          ) : null}
+
+          {role === 'manager' ? (
+            <label className="field">
+              <span>姓名</span>
+              {managers.length === 0 ? (
+                <p className="hint stay">还没有上级，请让管理员先添加。</p>
+              ) : (
+                <select data-testid="manager-select" value={selectedManager?.id ?? ''} onChange={(event) => setManagerId(event.target.value)}>
+                  {managers.map((manager) => (
+                    <option key={manager.id} value={manager.id}>
+                      {manager.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </label>
+          ) : null}
 
           {role === 'employee' ? (
             <label className="field">
               <span>姓名</span>
               {employees.length === 0 ? (
-                <p className="hint stay">名单里还没有员工，请让上级先添加。</p>
+                <p className="hint stay">名单里还没有员工，请让管理员先添加。</p>
               ) : (
-                <select
-                  data-testid="employee-select"
-                  value={selected?.id ?? ''}
-                  onChange={(event) => setPick(event.target.value)}
-                >
+                <select data-testid="employee-select" value={selected?.id ?? ''} onChange={(event) => setPick(event.target.value)}>
                   {employees.map((employee) => (
                     <option key={employee.id} value={employee.id}>
                       {employee.name}
@@ -90,19 +113,7 @@ export function HomeScreen({ employees, bootError, onEmployee, onManager }: Home
                 </select>
               )}
             </label>
-          ) : (
-            <label className="field">
-              <span>姓名</span>
-              <input
-                data-testid="manager-name"
-                value={managerName}
-                maxLength={20}
-                autoComplete="name"
-                placeholder="例如 Gian"
-                onChange={(event) => setManagerName(event.target.value)}
-              />
-            </label>
-          )}
+          ) : null}
 
           <label className="field">
             <span>密码</span>

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import {
   addEmployee,
+  addManager,
   changePassword,
   fetchRoster,
   fetchState,
@@ -8,31 +9,43 @@ import {
   readSession,
   removeAttachment,
   removeEmployee,
+  removeManager,
   saveReview,
+  setAssignments,
   submitReport,
   uploadAttachment,
   writeSession,
+  type RosterInfo,
   type SavedSession,
 } from './api'
 import { formatDay, todayShanghai } from './date'
 import { activeEmployees, reportKey } from './model'
-import type { Employee, Report, ReportDraft } from './types'
+import type { Employee, ManagerAccount, Report, ReportDraft, Role } from './types'
+import { AdminScreen } from './screens/AdminScreen'
 import { EmployeeScreen } from './screens/EmployeeScreen'
 import { HomeScreen } from './screens/HomeScreen'
 import { ManagerScreen } from './screens/ManagerScreen'
 
+const emptyRoster: RosterInfo = { employees: [], managers: [], adminName: '管理员' }
+
 export function App() {
-  const [roster, setRoster] = useState<Employee[]>([])
+  const [roster, setRoster] = useState<RosterInfo>(emptyRoster)
   const [employees, setEmployees] = useState<Employee[]>([])
+  const [managers, setManagers] = useState<ManagerAccount[]>([])
   const [reports, setReports] = useState<Report[]>([])
   const [session, setSession] = useState<SavedSession | null>(null)
   const [ready, setReady] = useState(false)
   const [bootError, setBootError] = useState('')
 
-  function apply(next: { employees: Employee[]; reports: Report[] }) {
+  function apply(next: { employees: Employee[]; reports: Report[]; managers: ManagerAccount[]; adminName: string }) {
     setEmployees(next.employees)
     setReports(next.reports)
-    setRoster(activeEmployees({ employees: next.employees, reports: next.reports, session: null }))
+    setManagers(next.managers)
+    setRoster((current) => ({
+      employees: activeEmployees({ employees: next.employees, reports: next.reports, session: null }),
+      managers: next.managers.map(({ id, name }) => ({ id, name })),
+      adminName: next.adminName || current.adminName,
+    }))
   }
 
   useEffect(() => {
@@ -57,7 +70,7 @@ export function App() {
     })()
   }, [])
 
-  async function enter(role: 'employee' | 'manager', name: string, password: string): Promise<string | undefined> {
+  async function enter(role: Role, name: string, password: string): Promise<string | undefined> {
     try {
       const next = await login({ role, name, password })
       const state = await fetchState(next.token)
@@ -153,7 +166,15 @@ export function App() {
   }
 
   if (!session || (session.role === 'employee' && !session.employeeId)) {
-    return <HomeScreen employees={roster} bootError={bootError} onEmployee={(name, password) => enter('employee', name, password)} onManager={(name, password) => enter('manager', name, password)} />
+    return (
+      <HomeScreen
+        employees={roster.employees}
+        managers={roster.managers}
+        adminName={roster.adminName}
+        bootError={bootError}
+        onEnter={enter}
+      />
+    )
   }
 
   const data = { employees, reports, session }
@@ -175,23 +196,52 @@ export function App() {
         </div>
         <div className="who">
           <span className="name">{session.name}</span>
-          <span className="role-pill">{session.role === 'employee' ? '员工' : '上级'}</span>
+          <span className="role-pill">{session.role === 'admin' ? '管理员' : session.role === 'manager' ? '上级' : '员工'}</span>
           <button type="button" className="linkish" onClick={logout}>
             退出
           </button>
         </div>
       </header>
-      <main className={session.role === 'manager' ? 'page' : 'page narrow'}>
-        {session.role === 'employee' && session.employeeId ? (
-          <EmployeeScreen data={data} employeeId={session.employeeId} onSubmit={submit} onRemoveFile={dropFile} />
-        ) : (
-          <ManagerScreen
-            data={data}
-            onReview={review}
+      <main className={session.role === 'employee' ? 'page narrow' : 'page'}>
+        {session.role === 'admin' ? (
+          <AdminScreen
+            data={{ ...data, managers }}
+            managers={managers}
             onAddEmployee={addPerson}
             onRemoveEmployee={removePerson}
+            onAddManager={async (name) => {
+              if (!session) return '请先登录。'
+              try {
+                apply(await addManager(session.token, name))
+                return undefined
+              } catch (error) {
+                return error instanceof Error ? error.message : '添加没有成功。'
+              }
+            }}
+            onRemoveManager={async (id) => {
+              if (!session) return '请先登录。'
+              try {
+                apply(await removeManager(session.token, id))
+                return undefined
+              } catch (error) {
+                return error instanceof Error ? error.message : '删除没有成功。'
+              }
+            }}
+            onAssign={async (id, employeeIds) => {
+              if (!session) return '请先登录。'
+              try {
+                apply(await setAssignments(session.token, id, employeeIds))
+                return undefined
+              } catch (error) {
+                return error instanceof Error ? error.message : '保存没有成功。'
+              }
+            }}
             onChangePassword={setPassword}
           />
+        ) : session.role === 'employee' && session.employeeId ? (
+          <EmployeeScreen data={data} employeeId={session.employeeId} onSubmit={submit} onRemoveFile={dropFile} />
+        ) : (
+          <ManagerScreen data={data} onReview={review} onChangePassword={setPassword} />
         )}
       </main>
     </div>

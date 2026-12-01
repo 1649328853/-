@@ -7,12 +7,10 @@ import type { AppData, Report } from '../types'
 interface ManagerScreenProps {
   data: AppData
   onReview: (id: string, text: string) => Promise<string | undefined>
-  onAddEmployee: (name: string) => Promise<string | undefined>
-  onRemoveEmployee: (id: string) => Promise<string | undefined>
   onChangePassword: (current: string, next: string) => Promise<string | undefined>
 }
 
-export function ManagerScreen({ data, onReview, onAddEmployee, onRemoveEmployee, onChangePassword }: ManagerScreenProps) {
+export function ManagerScreen({ data, onReview, onChangePassword }: ManagerScreenProps) {
   const today = todayShanghai()
   const [date, setDate] = useState(today)
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -77,7 +75,6 @@ export function ManagerScreen({ data, onReview, onAddEmployee, onRemoveEmployee,
         已提交 {dayReports.length} 人，待审阅 {pending} 份，未提交 {missing.length} 人
       </p>
 
-      <Roster roster={roster} onAddEmployee={onAddEmployee} onRemoveEmployee={onRemoveEmployee} />
       <PasswordCard onChangePassword={onChangePassword} />
 
       <div className="board">
@@ -203,102 +200,6 @@ function PasswordCard({ onChangePassword }: { onChangePassword: (current: string
         </p>
       ) : null}
     </form>
-  )
-}
-
-function Roster({
-  roster,
-  onAddEmployee,
-  onRemoveEmployee,
-}: {
-  roster: AppData['employees']
-  onAddEmployee: (name: string) => Promise<string | undefined>
-  onRemoveEmployee: (id: string) => Promise<string | undefined>
-}) {
-  const [name, setName] = useState('')
-  const [pendingId, setPendingId] = useState<string | null>(null)
-  const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null)
-
-  function add(event: FormEvent) {
-    event.preventDefault()
-    void (async () => {
-      const error = await onAddEmployee(name)
-      if (error) {
-        setMessage({ kind: 'error', text: error })
-        return
-      }
-      setName('')
-      setMessage({ kind: 'ok', text: '已添加到名单。' })
-    })()
-  }
-
-  return (
-    <section className="panel roster" data-testid="roster">
-      <h2>员工名单</h2>
-      <p className="hint stay">删除后不能再选这位员工。已经交过的日报还在，按日期打开就能看。</p>
-      {roster.length === 0 ? <p className="muted">名单是空的。</p> : null}
-      <ul className="roster-list">
-        {roster.map((employee) => (
-          <li key={employee.id}>
-            <span>{employee.name}</span>
-            {pendingId === employee.id ? (
-              <span className="actions">
-                <button type="button" className="btn ghost" onClick={() => setPendingId(null)}>
-                  取消
-                </button>
-                <button
-                  type="button"
-                  className="btn"
-                  data-testid={`confirm-remove-${employee.name}`}
-                  onClick={() => {
-                    void (async () => {
-                      const error = await onRemoveEmployee(employee.id)
-                      if (error) {
-                        setMessage({ kind: 'error', text: error })
-                        return
-                      }
-                      setPendingId(null)
-                      setMessage({ kind: 'ok', text: `已从名单移除${employee.name}。过去的日报仍可查看。` })
-                    })()
-                  }}
-                >
-                  确认删除
-                </button>
-              </span>
-            ) : (
-              <button
-                type="button"
-                className="btn ghost"
-                data-testid={`remove-${employee.name}`}
-                onClick={() => setPendingId(employee.id)}
-              >
-                删除
-              </button>
-            )}
-          </li>
-        ))}
-      </ul>
-      <form className="roster-add" onSubmit={add}>
-        <label className="field">
-          <span>新员工姓名</span>
-          <input
-            data-testid="add-employee-name"
-            value={name}
-            maxLength={20}
-            placeholder="输入姓名"
-            onChange={(event) => setName(event.target.value)}
-          />
-        </label>
-        <button className="btn" type="submit" data-testid="add-employee">
-          添加员工
-        </button>
-      </form>
-      {message ? (
-        <p className={message.kind === 'ok' ? 'ok' : 'error'} role={message.kind === 'ok' ? 'status' : 'alert'} data-testid="roster-status">
-          {message.text}
-        </p>
-      ) : null}
-    </section>
   )
 }
 

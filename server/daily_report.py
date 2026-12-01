@@ -95,7 +95,19 @@ def seed_state() -> dict:
         report("emp-he", day1, "把首页需要的姓名和身份整理成登录前就能选的名单。", "四位同事的名字已经放进默认名单。", "等上级确认还要不要加人。", 9, "名单就用这四位。", 10),
         report("emp-zhan", day1, "看过填写说明，把不清楚的地方记下来。", "任务、总结、计划和自评分这四项够用。", "明天按这个格式交第一份。", 8, "按这四项写就行。", 10),
     ]
-    return {"password": "123456", "employees": employees, "reports": reports}
+    return {
+        "password": "123456",
+        "admin": {"id": "admin", "name": "管理员"},
+        "managers": [
+            {
+                "id": "mgr-lead",
+                "name": "主管",
+                "employeeIds": [item["id"] for item in employees],
+            }
+        ],
+        "employees": employees,
+        "reports": reports,
+    }
 
 
 def ensure_dirs() -> None:
@@ -114,6 +126,10 @@ def load_state() -> dict:
     data.setdefault("reports", [])
     for report in data["reports"]:
         report.setdefault("attachments", [])
+    needs_save = "admin" not in data or not isinstance(data.get("managers"), list)
+    ensure_roles(data)
+    if needs_save:
+        save_state(data)
     return data
 
 
@@ -130,6 +146,58 @@ def mutate(changer):
         result = changer(state)
         save_state(state)
         return result
+
+
+DEFAULT_ADMIN_NAME = "管理员"
+SEEDED_MANAGER_NAME = "主管"
+SEEDED_MANAGER_EMPLOYEES = ["刘飞飞", "付迎迎", "何远涛", "詹静静"]
+
+
+def ensure_roles(data: dict) -> dict:
+    admin = data.get("admin")
+    if not isinstance(admin, dict) or not str(admin.get("name", "")).strip():
+        data["admin"] = {"id": "admin", "name": DEFAULT_ADMIN_NAME}
+    else:
+        data["admin"] = {"id": str(admin.get("id") or "admin"), "name": str(admin["name"]).strip()}
+    if not isinstance(data.get("managers"), list):
+        by_name = {
+            item["name"]: item["id"]
+            for item in data.get("employees", [])
+            if isinstance(item, dict) and item.get("name") and item.get("id")
+        }
+        data["managers"] = [
+            {
+                "id": "mgr-lead",
+                "name": SEEDED_MANAGER_NAME,
+                "employeeIds": [by_name[name] for name in SEEDED_MANAGER_EMPLOYEES if name in by_name],
+            }
+        ]
+    else:
+        cleaned = []
+        for item in data["managers"]:
+            if not isinstance(item, dict):
+                continue
+            name = str(item.get("name", "")).strip()
+            if not name:
+                continue
+            ids = [value for value in item.get("employeeIds") or [] if isinstance(value, str) and value]
+            cleaned.append({"id": str(item.get("id") or f"mgr-{secrets.token_hex(4)}"), "name": name, "employeeIds": ids})
+        data["managers"] = cleaned
+    return data
+
+
+def public_manager(manager: dict, with_assignments: bool = True) -> dict:
+    payload = {"id": manager["id"], "name": manager["name"]}
+    if with_assignments:
+        payload["employeeIds"] = list(manager.get("employeeIds") or [])
+    return payload
+
+
+def assigned_ids(state: dict, session: dict) -> set[str]:
+    manager = next((item for item in state.get("managers", []) if item["id"] == session.get("managerId")), None)
+    if not manager:
+        return set()
+    return {item for item in manager.get("employeeIds") or [] if isinstance(item, str)}
 
 
 def public_employee(employee: dict) -> dict:
@@ -154,11 +222,21 @@ def public_report(report: dict) -> dict:
 
 
 def view_for(session: dict, state: dict) -> dict:
+    ensure_roles(state)
     employees = [public_employee(item) for item in state["employees"]]
     reports = [public_report(item) for item in state["reports"]]
+    managers = [public_manager(item) for item in state["managers"]]
     if session["role"] == "employee":
         reports = [item for item in reports if item["employeeId"] == session["employeeId"]]
-    return {"employees": employees, "reports": reports}
+        managers = []
+    elif session["role"] == "manager":
+        allowed = assigned_ids(state, session)
+        employees = [item for item in employees if item["id"] in allowed]
+        reports = [item for item in reports if item["employeeId"] in allowed]
+        managers = [item for item in managers if item["id"] == session.get("managerId")]
+        for manager in managers:
+            manager["employeeIds"] = [item for item in manager["employeeIds"] if item in allowed]
+    return {"employees": employees, "reports": reports, "managers": managers, "adminName": state["admin"]["name"]}
 
 
 def active_named(state: dict, name: str) -> dict | None:
@@ -238,12 +316,13 @@ class Handler(BaseHTTPRequestHandler):
     def session(self) -> dict | None:
         return read_token(self.headers.get("Authorization"))
 
-    def require(self, role: str | None = None) -> dict | None:
+    def require(self, role: str | None = None, roles: tuple[str, ...] | None = None) -> dict | None:
         session = self.session()
         if not session:
             self.send_json(401, {"error": "请重新登录。"})
             return None
-        if role and session["role"] != role:
+        allowed = roles if roles is not None else ((role,) if role else None)
+        if allowed and session["role"] not in allowed:
             self.send_json(403, {"error": "没有权限做这件事。"})
             return None
         return session
@@ -256,7 +335,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/roster":
             state = load_state()
             roster = [public_employee(item) for item in state["employees"] if item.get("active", True)]
-            self.send_json(200, {"employees": roster})
+            managers = [public_manager(item, with_assignments=False) for item in state["managers"]]
+            self.send_json(200, {"employees": roster, "managers": managers, "adminName": state["admin"]["name"]})
             return
         if path == "/api/state":
             session = self.require()
@@ -296,6 +376,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.save_report()
             elif path == "/api/employees":
                 self.add_employee()
+            elif path == "/api/managers":
+                self.add_manager()
             elif path == "/api/password":
                 self.change_password()
             elif match := re.fullmatch(r"/api/reports/([^/]+)/review", path):
@@ -304,6 +386,10 @@ class Handler(BaseHTTPRequestHandler):
                 self.add_attachment(unquote(match.group(1)))
             elif match := re.fullmatch(r"/api/employees/([^/]+)/remove", path):
                 self.remove_employee(unquote(match.group(1)))
+            elif match := re.fullmatch(r"/api/managers/([^/]+)/remove", path):
+                self.remove_manager(unquote(match.group(1)))
+            elif match := re.fullmatch(r"/api/managers/([^/]+)/assignments", path):
+                self.set_assignments(unquote(match.group(1)))
             else:
                 self.send_json(404, {"error": "找不到这个地址。"})
         except ValueError as error:
@@ -331,17 +417,21 @@ class Handler(BaseHTTPRequestHandler):
         if not secrets.compare_digest(password, str(state["password"])):
             self.send_json(401, {"error": "密码不正确。"})
             return
-        if role == "manager":
-            if not name:
-                raise ValueError("请填写姓名。")
-            if len(name) > 20:
-                raise ValueError("姓名请控制在 20 个字以内。")
-            session = {"role": "manager", "name": name, "employeeId": None, "token": ""}
+        if role == "admin":
+            admin_name = state["admin"]["name"]
+            if name != admin_name:
+                raise ValueError("请使用管理员账号。")
+            session = {"role": "admin", "name": admin_name, "employeeId": None, "managerId": None}
+        elif role == "manager":
+            manager = next((item for item in state["managers"] if item["name"] == name), None)
+            if not manager:
+                raise ValueError("请从名单里选择上级。")
+            session = {"role": "manager", "name": manager["name"], "employeeId": None, "managerId": manager["id"]}
         elif role == "employee":
             employee = active_named(state, name)
             if not employee:
                 raise ValueError("请从名单里选择员工。")
-            session = {"role": "employee", "name": employee["name"], "employeeId": employee["id"], "token": ""}
+            session = {"role": "employee", "name": employee["name"], "employeeId": employee["id"], "managerId": None}
         else:
             raise ValueError("请选择身份。")
         token = issue_token(session)
@@ -398,7 +488,7 @@ class Handler(BaseHTTPRequestHandler):
 
         def change(state: dict) -> dict:
             existing = next((item for item in state["reports"] if item["id"] == report_id), None)
-            if not existing:
+            if not existing or existing["employeeId"] not in assigned_ids(state, session):
                 raise ValueError("找不到这份日报。")
             existing["review"] = text
             existing["reviewedAt"] = now_iso()
@@ -407,7 +497,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_json(200, mutate(change))
 
     def add_employee(self) -> None:
-        session = self.require("manager")
+        session = self.require("admin")
         if not session:
             return
         name = str(self.read_json().get("name", "")).strip()
@@ -429,7 +519,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_json(200, mutate(change))
 
     def remove_employee(self, employee_id: str) -> None:
-        session = self.require("manager")
+        session = self.require("admin")
         if not session:
             return
 
@@ -442,8 +532,60 @@ class Handler(BaseHTTPRequestHandler):
 
         self.send_json(200, mutate(change))
 
+    def add_manager(self) -> None:
+        session = self.require("admin")
+        if not session:
+            return
+        name = str(self.read_json().get("name", "")).strip()
+        if not name:
+            raise ValueError("请填写姓名。")
+        if len(name) > 20:
+            raise ValueError("姓名请控制在 20 个字以内。")
+
+        def change(state: dict) -> dict:
+            if name == state["admin"]["name"] or any(item["name"] == name for item in state["managers"]):
+                raise ValueError("已经有这个姓名。")
+            state["managers"].append({"id": f"mgr-{secrets.token_hex(4)}", "name": name, "employeeIds": []})
+            return view_for(session, state)
+
+        self.send_json(200, mutate(change))
+
+    def remove_manager(self, manager_id: str) -> None:
+        session = self.require("admin")
+        if not session:
+            return
+
+        def change(state: dict) -> dict:
+            if not any(item["id"] == manager_id for item in state["managers"]):
+                raise ValueError("找不到这位上级。")
+            state["managers"] = [item for item in state["managers"] if item["id"] != manager_id]
+            return view_for(session, state)
+
+        self.send_json(200, mutate(change))
+
+    def set_assignments(self, manager_id: str) -> None:
+        session = self.require("admin")
+        if not session:
+            return
+        requested = self.read_json().get("employeeIds")
+        if not isinstance(requested, list) or not all(isinstance(item, str) for item in requested):
+            raise ValueError("请选择负责的员工。")
+
+        def change(state: dict) -> dict:
+            manager = next((item for item in state["managers"] if item["id"] == manager_id), None)
+            if not manager:
+                raise ValueError("找不到这位上级。")
+            active = {item["id"] for item in state["employees"] if item.get("active", True)}
+            known = {item["id"] for item in state["employees"]}
+            chosen = [item for item in requested if item in active]
+            kept = [item for item in manager.get("employeeIds") or [] if item in known and item not in active]
+            manager["employeeIds"] = list(dict.fromkeys([*chosen, *kept]))
+            return view_for(session, state)
+
+        self.send_json(200, mutate(change))
+
     def change_password(self) -> None:
-        session = self.require("manager")
+        session = self.require(roles=("admin", "manager"))
         if not session:
             return
         body = self.read_json()
