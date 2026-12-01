@@ -1,0 +1,44 @@
+export type Role = 'employee' | 'manager'
+
+export interface Employee {
+  id: string
+  name: string
+}
+
+export interface Report {
+  id: string
+  employeeId: string
+  /** Calendar day in Asia/Shanghai, YYYY-MM-DD. */
+  date: string
+  tasks: string
+  summary: string
+  plan: string
+  selfScore: number
+  review: string
+  /**
+   * When the manager last saved a review. Null means not reviewed yet.
+   * An empty review string with a timestamp still counts as reviewed.
+   */
+  reviewedAt: string | null
+  submittedAt: string
+  updatedAt: string
+}
+
+export interface Session {
+  role: Role
+  name: string
+  employeeId: string | null
+}
+
+export interface AppData {
+  employees: Employee[]
+  reports: Report[]
+  session: Session | null
+}
+
+export interface ReportDraft {
+  tasks: string
+  summary: string
+  plan: string
+  selfScore: number
+}
