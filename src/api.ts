@@ -1,0 +1,192 @@
+import type { Attachment, Employee, Report, ReportDraft, Role } from './types'
+
+const SESSION_KEY = 'daily-report-session'
+export const MAX_FILE_BYTES = 100 * 1024 * 1024
+
+export interface SavedSession {
+  token: string
+  role: Role
+  name: string
+  employeeId: string | null
+}
+
+export interface PublicState {
+  employees: Employee[]
+  reports: Report[]
+}
+
+export function readSession(): SavedSession | null {
+  try {
+    const raw = sessionStorage.getItem(SESSION_KEY)
+    if (!raw) return null
+    const value = JSON.parse(raw) as Partial<SavedSession>
+    if (!value || typeof value.token !== 'string' || (value.role !== 'employee' && value.role !== 'manager')) return null
+    if (typeof value.name !== 'string' || !value.name.trim()) return null
+    return {
+      token: value.token,
+      role: value.role,
+      name: value.name.trim(),
+      employeeId: typeof value.employeeId === 'string' ? value.employeeId : null,
+    }
+  } catch {
+    return null
+  }
+}
+
+export function writeSession(session: SavedSession | null): void {
+  if (!session) sessionStorage.removeItem(SESSION_KEY)
+  else sessionStorage.setItem(SESSION_KEY, JSON.stringify(session))
+}
+
+export async function fetchRoster(): Promise<Employee[]> {
+  const body = await request('/api/roster')
+  return asEmployees(body.employees)
+}
+
+export async function login(input: { role: Role; name: string; password: string }): Promise<SavedSession> {
+  const body = await request('/api/login', { method: 'POST', json: input })
+  const session: SavedSession = {
+    token: String(body.token ?? ''),
+    role: body.role === 'manager' ? 'manager' : 'employee',
+    name: String(body.name ?? ''),
+    employeeId: typeof body.employeeId === 'string' ? body.employeeId : null,
+  }
+  if (!session.token) throw new Error('登录没有成功。')
+  writeSession(session)
+  return session
+}
+
+export async function fetchState(token: string): Promise<PublicState> {
+  return asState(await request('/api/state', { token }))
+}
+
+export async function submitReport(token: string, draft: ReportDraft): Promise<PublicState> {
+  return asState(await request('/api/reports', { method: 'POST', token, json: draft }))
+}
+
+export async function uploadAttachment(token: string, reportId: string, file: File): Promise<PublicState> {
+  if (file.size > MAX_FILE_BYTES) throw new Error('文件太大。单个文件不能超过 100MB。')
+  const form = new FormData()
+  form.append('file', file, file.name)
+  return asState(await request(`/api/reports/${encodeURIComponent(reportId)}/attachments`, { method: 'POST', token, body: form }))
+}
+
+export async function removeAttachment(token: string, reportId: string, fileId: string): Promise<PublicState> {
+  return asState(
+    await request(`/api/reports/${encodeURIComponent(reportId)}/attachments/${encodeURIComponent(fileId)}`, {
+      method: 'DELETE',
+      token,
+    }),
+  )
+}
+
+export async function saveReview(token: string, id: string, review: string): Promise<PublicState> {
+  return asState(await request(`/api/reports/${encodeURIComponent(id)}/review`, { method: 'POST', token, json: { review } }))
+}
+
+export async function addEmployee(token: string, name: string): Promise<PublicState> {
+  return asState(await request('/api/employees', { method: 'POST', token, json: { name } }))
+}
+
+export async function removeEmployee(token: string, id: string): Promise<PublicState> {
+  return asState(await request(`/api/employees/${encodeURIComponent(id)}/remove`, { method: 'POST', token }))
+}
+
+export async function changePassword(token: string, current: string, next: string): Promise<void> {
+  await request('/api/password', { method: 'POST', token, json: { current, next } })
+}
+
+async function request(
+  path: string,
+  options: { method?: string; token?: string; json?: unknown; body?: BodyInit } = {},
+): Promise<Record<string, unknown>> {
+  const headers = new Headers()
+  if (options.token) headers.set('Authorization', `Bearer ${options.token}`)
+  let body = options.body
+  if (options.json !== undefined) {
+    headers.set('Content-Type', 'application/json')
+    body = JSON.stringify(options.json)
+  }
+  let response: Response
+  try {
+    response = await fetch(path, { method: options.method ?? 'GET', headers, body })
+  } catch {
+    throw new Error('暂时连不上服务器。')
+  }
+  const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>
+  if (!response.ok) throw new Error(typeof payload.error === 'string' ? payload.error : '请求失败。')
+  return payload
+}
+
+function asState(value: Record<string, unknown>): PublicState {
+  return { employees: asEmployees(value.employees), reports: asReports(value.reports) }
+}
+
+function asEmployees(value: unknown): Employee[] {
+  if (!Array.isArray(value)) return []
+  const employees: Employee[] = []
+  for (const item of value) {
+    if (!item || typeof item !== 'object') continue
+    const employee = item as Partial<Employee>
+    if (typeof employee.id !== 'string' || typeof employee.name !== 'string') continue
+    const name = employee.name.trim()
+    if (!name) continue
+    employees.push({ id: employee.id, name, active: employee.active !== false })
+  }
+  return employees
+}
+
+function asReports(value: unknown): Report[] {
+  if (!Array.isArray(value)) return []
+  const reports: Report[] = []
+  for (const item of value) {
+    const report = asReport(item)
+    if (report) reports.push(report)
+  }
+  return reports
+}
+
+function asReport(value: unknown): Report | null {
+  if (!value || typeof value !== 'object') return null
+  const report = value as Partial<Report>
+  if (typeof report.employeeId !== 'string' || typeof report.date !== 'string') return null
+  if (typeof report.tasks !== 'string' || typeof report.summary !== 'string' || typeof report.plan !== 'string') return null
+  if (typeof report.review !== 'string') return null
+  if (!(report.reviewedAt === null || typeof report.reviewedAt === 'string')) return null
+  if (typeof report.submittedAt !== 'string' || typeof report.updatedAt !== 'string') return null
+  if (typeof report.selfScore !== 'number' || !Number.isInteger(report.selfScore)) return null
+  const attachments = Array.isArray(report.attachments)
+    ? report.attachments.flatMap((item) => {
+        const file = asAttachment(item)
+        return file ? [file] : []
+      })
+    : []
+  return {
+    id: `${report.employeeId}:${report.date}`,
+    employeeId: report.employeeId,
+    date: report.date,
+    tasks: report.tasks,
+    summary: report.summary,
+    plan: report.plan,
+    selfScore: report.selfScore,
+    review: report.reviewedAt ? report.review.trim() : '',
+    reviewedAt: report.reviewedAt,
+    attachments,
+    submittedAt: report.submittedAt,
+    updatedAt: report.updatedAt,
+  }
+}
+
+function asAttachment(value: unknown): Attachment | null {
+  if (!value || typeof value !== 'object') return null
+  const file = value as Partial<Attachment>
+  if (typeof file.id !== 'string' || typeof file.name !== 'string' || typeof file.url !== 'string') return null
+  if (!file.url.startsWith('/uploads/')) return null
+  return {
+    id: file.id,
+    name: file.name,
+    mime: typeof file.mime === 'string' ? file.mime : 'application/octet-stream',
+    size: typeof file.size === 'number' ? file.size : 0,
+    url: file.url,
+  }
+}

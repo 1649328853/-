@@ -1,21 +1,24 @@
-import { useState, type FormEvent } from 'react'
-import { passwordAccepted } from '../model'
+import { useEffect, useState, type FormEvent } from 'react'
 import type { Employee, Role } from '../types'
 
 interface HomeScreenProps {
   employees: Employee[]
-  onEmployee: (name: string) => string | undefined
-  onManager: (name: string) => string | undefined
-  onReset: () => void
+  bootError: string
+  onEmployee: (name: string, password: string) => Promise<string | undefined>
+  onManager: (name: string, password: string) => Promise<string | undefined>
 }
 
-export function HomeScreen({ employees, onEmployee, onManager, onReset }: HomeScreenProps) {
+export function HomeScreen({ employees, bootError, onEmployee, onManager }: HomeScreenProps) {
   const [role, setRole] = useState<Role>('employee')
   const [pick, setPick] = useState(employees[0]?.id ?? '')
   const [managerName, setManagerName] = useState('Gian')
   const [password, setPassword] = useState('')
-  const [error, setError] = useState('')
-  const [askReset, setAskReset] = useState(false)
+  const [error, setError] = useState(bootError)
+  const [pending, setPending] = useState(false)
+
+  useEffect(() => {
+    if (!employees.some((item) => item.id === pick) && employees[0]) setPick(employees[0].id)
+  }, [employees, pick])
 
   const selected = employees.find((item) => item.id === pick) ?? employees[0]
   const employeeName = selected?.name ?? ''
@@ -23,12 +26,16 @@ export function HomeScreen({ employees, onEmployee, onManager, onReset }: HomeSc
 
   function onSubmit(event: FormEvent) {
     event.preventDefault()
-    if (!passwordAccepted(password)) {
-      setError('密码不正确。')
+    if (!password) {
+      setError('请输入密码。')
       return
     }
-    const nextError = role === 'manager' ? onManager(managerName) : onEmployee(employeeName)
-    setError(nextError ?? '')
+    setPending(true)
+    void (async () => {
+      const nextError = role === 'manager' ? await onManager(managerName, password) : await onEmployee(employeeName, password)
+      setError(nextError ?? '')
+      setPending(false)
+    })()
   }
 
   return (
@@ -114,42 +121,11 @@ export function HomeScreen({ employees, onEmployee, onManager, onReset }: HomeSc
             </p>
           ) : null}
 
-          <button className="btn wide" type="submit" data-testid="enter" disabled={!ready}>
-            进入
+          <button className="btn wide" type="submit" data-testid="enter" disabled={!ready || pending}>
+            {pending ? '正在进入…' : '进入'}
           </button>
         </form>
-        <p className="hint">日报保存在这台浏览器里，换一台电脑或清除站点数据后就没有了。</p>
-      </div>
-
-      <div className="home-reset">
-        {askReset ? (
-          <div className="reset-ask">
-            <p>示例数据会覆盖这台浏览器里现有的日报。</p>
-            <div className="actions">
-              <button type="button" className="btn ghost" onClick={() => setAskReset(false)}>
-                取消
-              </button>
-              <button
-                type="button"
-                className="btn"
-                data-testid="confirm-reset"
-                onClick={() => {
-                  onReset()
-                  setAskReset(false)
-                  setPick('emp-liu')
-                  setPassword('')
-                  setError('')
-                }}
-              >
-                确定重置
-              </button>
-            </div>
-          </div>
-        ) : (
-          <button type="button" className="linkish" data-testid="ask-reset" onClick={() => setAskReset(true)}>
-            重置为示例数据
-          </button>
-        )}
+        <p className="hint">日报保存在服务器上。换一台电脑，用同一个密码也能看到。</p>
       </div>
     </div>
   )

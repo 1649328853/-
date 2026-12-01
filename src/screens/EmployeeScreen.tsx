@@ -1,4 +1,5 @@
 import { useId, useState, type CSSProperties, type FormEvent } from 'react'
+import { AttachmentList } from '../attachments'
 import { formatDay, formatDayLong, formatStamp, todayShanghai } from '../date'
 import { employeeReports, findReport, isLocked, reviewLabel } from '../model'
 import type { AppData, Report, ReportDraft } from '../types'
@@ -6,10 +7,11 @@ import type { AppData, Report, ReportDraft } from '../types'
 interface EmployeeScreenProps {
   data: AppData
   employeeId: string
-  onSubmit: (draft: ReportDraft) => string | undefined
+  onSubmit: (draft: ReportDraft, files: File[]) => Promise<string | undefined>
+  onRemoveFile: (reportId: string, fileId: string) => Promise<string | undefined>
 }
 
-export function EmployeeScreen({ data, employeeId, onSubmit }: EmployeeScreenProps) {
+export function EmployeeScreen({ data, employeeId, onSubmit, onRemoveFile }: EmployeeScreenProps) {
   const today = todayShanghai()
   const todayReport = findReport(data, employeeId, today)
   const history = employeeReports(data, employeeId).filter((report) => report.date !== today)
@@ -24,7 +26,7 @@ export function EmployeeScreen({ data, employeeId, onSubmit }: EmployeeScreenPro
           每人每天一份。上级保存审阅之前可以反复修改；保存之后今天只能查看，不能再改。过去的日期不能补写。
         </p>
       </header>
-      <ReportForm todayReport={todayReport} onSubmit={onSubmit} />
+      <ReportForm todayReport={todayReport} onSubmit={onSubmit} onRemoveFile={onRemoveFile} />
       <section className="panel" data-testid="history">
         <h2>我的历史</h2>
         {history.length === 0 ? (
@@ -70,9 +72,11 @@ export function EmployeeScreen({ data, employeeId, onSubmit }: EmployeeScreenPro
 function ReportForm({
   todayReport,
   onSubmit,
+  onRemoveFile,
 }: {
   todayReport: Report | undefined
-  onSubmit: (draft: ReportDraft) => string | undefined
+  onSubmit: (draft: ReportDraft, files: File[]) => Promise<string | undefined>
+  onRemoveFile: (reportId: string, fileId: string) => Promise<string | undefined>
 }) {
   const scoreId = useId()
   const locked = todayReport ? isLocked(todayReport) : false
@@ -80,17 +84,24 @@ function ReportForm({
   const [summary, setSummary] = useState(todayReport?.summary ?? '')
   const [plan, setPlan] = useState(todayReport?.plan ?? '')
   const [score, setScore] = useState(todayReport?.selfScore ?? 8)
+  const [files, setFiles] = useState<File[]>([])
   const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null)
+  const [pending, setPending] = useState(false)
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault()
-    if (locked) return
-    const error = onSubmit({ tasks, summary, plan, selfScore: score })
-    setMessage(
-      error
-        ? { kind: 'error', text: error }
-        : { kind: 'ok', text: '已保存。上级审阅前，你可以继续修改今天的内容。' },
-    )
+    if (locked || pending) return
+    setPending(true)
+    void (async () => {
+      const error = await onSubmit({ tasks, summary, plan, selfScore: score }, files)
+      setPending(false)
+      if (error) {
+        setMessage({ kind: 'error', text: error })
+        return
+      }
+      setFiles([])
+      setMessage({ kind: 'ok', text: '已保存。上级审阅前，你可以继续修改今天的内容。' })
+    })()
   }
 
   return (
@@ -167,6 +178,54 @@ function ReportForm({
         </div>
       </div>
 
+      <div className="field">
+        <span>附件</span>
+        <AttachmentList
+          items={todayReport?.attachments ?? []}
+          onRemove={
+            locked || !todayReport
+              ? undefined
+              : (fileId) => {
+                  void onRemoveFile(todayReport.id, fileId).then((error) => {
+                    if (error) setMessage({ kind: 'error', text: error })
+                  })
+                }
+          }
+        />
+        {locked ? null : (
+          <>
+            <input
+              data-testid="file-input"
+              type="file"
+              multiple
+              onChange={(event) => {
+                const picked = [...(event.target.files ?? [])]
+                setFiles((current) => [...current, ...picked])
+                event.target.value = ''
+              }}
+            />
+            {files.length > 0 ? (
+              <ul className="pending-files">
+                {files.map((file, index) => (
+                  <li key={`${file.name}-${index}`}>
+                    <span>{file.name}</span>
+                    <button
+                      type="button"
+                      className="linkish"
+                      onClick={() => setFiles((current) => current.filter((_, item) => item !== index))}
+                    >
+                      取消
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="hint stay">可以附上图片、视频或其他文件。视频保存在服务器上。</p>
+            )}
+          </>
+        )}
+      </div>
+
       {todayReport?.reviewedAt ? (
         <div className="read">
           <h3>上级审阅</h3>
@@ -186,8 +245,8 @@ function ReportForm({
 
       {locked ? null : (
         <div className="actions">
-          <button className="btn" type="submit" data-testid="submit-report">
-            {todayReport ? '更新日报' : '提交日报'}
+          <button className="btn" type="submit" data-testid="submit-report" disabled={pending}>
+            {pending ? '正在保存…' : todayReport ? '更新日报' : '提交日报'}
           </button>
         </div>
       )}

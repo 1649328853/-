@@ -25,13 +25,6 @@ export function employeeReports(data: AppData, employeeId: string): Report[] {
     .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0))
 }
 
-/** Shared door password for both roles. Not an account system. */
-export const DEFAULT_PASSWORD = '123456'
-
-export function passwordAccepted(input: string): boolean {
-  return input.trim() === DEFAULT_PASSWORD
-}
-
 export function activeEmployees(data: AppData): Employee[] {
   return data.employees.filter((employee) => employee.active)
 }
@@ -81,6 +74,7 @@ export function submitReport(
     plan,
     selfScore: draft.selfScore,
     review: '',
+    attachments: existing?.attachments ?? [],
     reviewedAt: null,
     submittedAt: existing?.submittedAt ?? now.toISOString(),
     updatedAt: now.toISOString(),

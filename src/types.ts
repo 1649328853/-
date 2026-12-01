@@ -7,6 +7,14 @@ export interface Employee {
   active: boolean
 }
 
+export interface Attachment {
+  id: string
+  name: string
+  mime: string
+  size: number
+  url: string
+}
+
 export interface Report {
   id: string
   employeeId: string
@@ -17,6 +25,7 @@ export interface Report {
   plan: string
   selfScore: number
   review: string
+  attachments: Attachment[]
   /**
    * When the manager last saved a review. Null means not reviewed yet.
    * An empty review string with a timestamp still counts as reviewed.

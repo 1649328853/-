@@ -1,0 +1,16 @@
+[Unit]
+Description=Daily report store
+After=network.target
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+Environment=DATA_DIR=/var/lib/daily-report
+Environment=PORT=8796
+ExecStart=/usr/bin/python3 /opt/daily-report/daily_report.py
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

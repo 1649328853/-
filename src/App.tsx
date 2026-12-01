@@ -1,94 +1,162 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import {
+  addEmployee,
+  changePassword,
+  fetchRoster,
+  fetchState,
+  login,
+  readSession,
+  removeAttachment,
+  removeEmployee,
+  saveReview,
+  submitReport,
+  uploadAttachment,
+  writeSession,
+  type SavedSession,
+} from './api'
 import { formatDay, todayShanghai } from './date'
-import { activeEmployees, addEmployee, removeEmployee, saveReview, submitReport, withSession } from './model'
-import { createSeed } from './seed'
-import { loadState, saveState } from './storage'
-import type { AppData, ReportDraft } from './types'
+import { activeEmployees, reportKey } from './model'
+import type { Employee, Report, ReportDraft } from './types'
 import { EmployeeScreen } from './screens/EmployeeScreen'
 import { HomeScreen } from './screens/HomeScreen'
 import { ManagerScreen } from './screens/ManagerScreen'
 
 export function App() {
-  const [data, setData] = useState<AppData>(() => loadState())
+  const [roster, setRoster] = useState<Employee[]>([])
+  const [employees, setEmployees] = useState<Employee[]>([])
+  const [reports, setReports] = useState<Report[]>([])
+  const [session, setSession] = useState<SavedSession | null>(null)
+  const [ready, setReady] = useState(false)
+  const [bootError, setBootError] = useState('')
 
-  function replace(next: AppData) {
-    saveState(next)
-    setData(next)
+  function apply(next: { employees: Employee[]; reports: Report[] }) {
+    setEmployees(next.employees)
+    setReports(next.reports)
+    setRoster(activeEmployees({ employees: next.employees, reports: next.reports, session: null }))
   }
 
-  function enterEmployee(name: string): string | undefined {
-    const trimmed = name.trim()
-    if (!trimmed) return '请填写姓名。'
-    const employee = activeEmployees(data).find((item) => item.name === trimmed)
-    if (!employee) return '请从名单里选择员工。'
-    replace(
-      withSession(data, {
-        role: 'employee',
-        name: employee.name,
-        employeeId: employee.id,
-      }),
-    )
-    return undefined
-  }
+  useEffect(() => {
+    const saved = readSession()
+    void (async () => {
+      try {
+        setRoster(await fetchRoster())
+        setBootError('')
+      } catch {
+        setBootError('暂时连不上服务器。')
+      }
+      if (saved) {
+        try {
+          const state = await fetchState(saved.token)
+          apply(state)
+          setSession(saved)
+        } catch {
+          writeSession(null)
+        }
+      }
+      setReady(true)
+    })()
+  }, [])
 
-  function enterManager(name: string): string | undefined {
-    const trimmed = name.trim()
-    if (!trimmed) return '请填写姓名。'
-    if (trimmed.length > 20) return '姓名请控制在 20 个字以内。'
-    replace(withSession(data, { role: 'manager', name: trimmed, employeeId: null }))
-    return undefined
+  async function enter(role: 'employee' | 'manager', name: string, password: string): Promise<string | undefined> {
+    try {
+      const next = await login({ role, name, password })
+      const state = await fetchState(next.token)
+      apply(state)
+      setSession(next)
+      return undefined
+    } catch (error) {
+      return error instanceof Error ? error.message : '登录没有成功。'
+    }
   }
 
   function logout() {
-    replace({ ...data, session: null })
+    writeSession(null)
+    setSession(null)
+    setReports([])
+    void fetchRoster().then(setRoster).catch(() => undefined)
   }
 
-  function reset() {
-    replace(createSeed(new Date()))
+  async function submit(draft: ReportDraft, files: File[]): Promise<string | undefined> {
+    if (!session) return '请先登录。'
+    try {
+      let state = await submitReport(session.token, draft)
+      apply(state)
+      const employeeId = session.employeeId
+      if (!employeeId) return undefined
+      const reportId = reportKey(employeeId, todayShanghai())
+      for (const file of files) {
+        state = await uploadAttachment(session.token, reportId, file)
+        apply(state)
+      }
+      return undefined
+    } catch (error) {
+      return error instanceof Error ? error.message : '保存没有成功。'
+    }
   }
 
-  function submit(draft: ReportDraft): string | undefined {
-    const employeeId = data.session?.role === 'employee' ? data.session.employeeId : null
-    if (!employeeId) return '请先以员工身份进入。'
-    const result = submitReport(data, employeeId, draft)
-    if (result.error) return result.error
-    replace(result.data)
-    return undefined
+  async function review(id: string, text: string): Promise<string | undefined> {
+    if (!session) return '请先登录。'
+    try {
+      apply(await saveReview(session.token, id, text))
+      return undefined
+    } catch (error) {
+      return error instanceof Error ? error.message : '保存没有成功。'
+    }
   }
 
-  function review(id: string, text: string): string | undefined {
-    const result = saveReview(data, id, text)
-    if (result.error) return result.error
-    replace(result.data)
-    return undefined
+  async function addPerson(name: string): Promise<string | undefined> {
+    if (!session) return '请先登录。'
+    try {
+      apply(await addEmployee(session.token, name))
+      return undefined
+    } catch (error) {
+      return error instanceof Error ? error.message : '添加没有成功。'
+    }
   }
 
-  function addPerson(name: string): string | undefined {
-    const result = addEmployee(data, name)
-    if (result.error) return result.error
-    replace(result.data)
-    return undefined
+  async function removePerson(id: string): Promise<string | undefined> {
+    if (!session) return '请先登录。'
+    try {
+      apply(await removeEmployee(session.token, id))
+      return undefined
+    } catch (error) {
+      return error instanceof Error ? error.message : '删除没有成功。'
+    }
   }
 
-  function removePerson(id: string): string | undefined {
-    const result = removeEmployee(data, id)
-    if (result.error) return result.error
-    replace(result.data)
-    return undefined
+  async function dropFile(reportId: string, fileId: string): Promise<string | undefined> {
+    if (!session) return '请先登录。'
+    try {
+      apply(await removeAttachment(session.token, reportId, fileId))
+      return undefined
+    } catch (error) {
+      return error instanceof Error ? error.message : '移除没有成功。'
+    }
   }
 
-  const session = data.session
-  if (!session || (session.role === 'employee' && !session.employeeId)) {
+  async function setPassword(current: string, next: string): Promise<string | undefined> {
+    if (!session) return '请先登录。'
+    try {
+      await changePassword(session.token, current, next)
+      return undefined
+    } catch (error) {
+      return error instanceof Error ? error.message : '修改没有成功。'
+    }
+  }
+
+  if (!ready) {
     return (
-      <HomeScreen
-        employees={activeEmployees(data)}
-        onEmployee={enterEmployee}
-        onManager={enterManager}
-        onReset={reset}
-      />
+      <div className="home-wrap">
+        <p className="hint">正在读取名单…</p>
+      </div>
     )
   }
 
+  if (!session || (session.role === 'employee' && !session.employeeId)) {
+    return <HomeScreen employees={roster} bootError={bootError} onEmployee={(name, password) => enter('employee', name, password)} onManager={(name, password) => enter('manager', name, password)} />
+  }
+
+  const data = { employees, reports, session }
   const today = formatDay(todayShanghai())
 
   return (
@@ -115,9 +183,15 @@ export function App() {
       </header>
       <main className={session.role === 'manager' ? 'page' : 'page narrow'}>
         {session.role === 'employee' && session.employeeId ? (
-          <EmployeeScreen data={data} employeeId={session.employeeId} onSubmit={submit} />
+          <EmployeeScreen data={data} employeeId={session.employeeId} onSubmit={submit} onRemoveFile={dropFile} />
         ) : (
-          <ManagerScreen data={data} onReview={review} onAddEmployee={addPerson} onRemoveEmployee={removePerson} />
+          <ManagerScreen
+            data={data}
+            onReview={review}
+            onAddEmployee={addPerson}
+            onRemoveEmployee={removePerson}
+            onChangePassword={setPassword}
+          />
         )}
       </main>
     </div>
