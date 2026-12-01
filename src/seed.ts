@@ -41,12 +41,13 @@ export function createSeed(now = new Date()): AppData {
   return {
     session: null,
     employees: [
-      { id: 'emp-lin', name: '林晓雨' },
-      { id: 'emp-chen', name: '陈浩' },
-      { id: 'emp-zhou', name: '周琪' },
+      { id: 'emp-liu', name: '刘飞飞', active: true },
+      { id: 'emp-fu', name: '付迎迎', active: true },
+      { id: 'emp-he', name: '何远涛', active: true },
+      { id: 'emp-zhan', name: '詹静静', active: true },
     ],
     reports: [
-      make('emp-chen', today, {
+      make('emp-fu', today, {
         tasks: '把日报表单的校验补上，并加宽手机上的自评分滑条，避免手指点不准。',
         summary: '三个文本框和滑条已经能交到本地。审阅之后是否锁定，下午会按「保存审阅即锁定，空评语也锁定」自测一遍。',
         plan: '如果今天的审阅没问题，就整理一段给同事的填写说明。',
@@ -54,7 +55,7 @@ export function createSeed(now = new Date()): AppData {
         submittedHour: 9,
         submittedMinute: 24,
       }),
-      make('emp-lin', today, {
+      make('emp-liu', today, {
         tasks: '整理本周还没收口的需求，并把日报首页收成「选身份、填姓名、进入」。',
         summary: '首页信息少一些之后，路径清楚了。空列表的文案还偏长，想再削掉一句。',
         plan: '根据审阅意见改空状态文案，并核对示例日报是否覆盖「空评语」。',
@@ -62,7 +63,7 @@ export function createSeed(now = new Date()): AppData {
         submittedHour: 9,
         submittedMinute: 41,
       }),
-      make('emp-lin', yesterday, {
+      make('emp-he', yesterday, {
         tasks: '画出员工填写页和上级审阅页的线框，把五个区域的顺序定下来。',
         summary: '顺序按任务、总结、计划、自评分往下排，审阅框只出现在上级页。这样员工不会把评语写进自己的总结里。',
         plan: '出一版首页，并决定示例里用哪几位同事。',
@@ -74,7 +75,7 @@ export function createSeed(now = new Date()): AppData {
         reviewHour: 15,
         reviewMinute: 20,
       }),
-      make('emp-chen', yesterday, {
+      make('emp-zhan', yesterday, {
         tasks: '搭好前端骨架，日期按上海时区切天，避免快到零点时提交算错日期。',
         summary: '加减日期用当天中午做锚点，跨月试过是对的。数据先放在浏览器本地。',
         plan: '接上提交，同一天再次提交就覆盖，直到被审阅。',
@@ -86,7 +87,7 @@ export function createSeed(now = new Date()): AppData {
         reviewHour: 15,
         reviewMinute: 36,
       }),
-      make('emp-zhou', yesterday, {
+      make('emp-liu', yesterday, {
         tasks: '请三位同事看过字段说明，收集他们希望日报里出现的内容。',
         summary: '大家接受现在这四项。有人问审阅能不能先空着，之后再补一句，这和「空评语也算审过」一致。',
         plan: '把填写方式发到群里，提醒从今天开始试填。',
@@ -98,7 +99,7 @@ export function createSeed(now = new Date()): AppData {
         reviewHour: 16,
         reviewMinute: 2,
       }),
-      make('emp-zhou', day2, {
+      make('emp-fu', day2, {
         tasks: '核对上周例会留下的待办，把还没关闭的三件记进自己的清单。',
         summary: '两件已经有负责人。客户回访还缺时间，我先占在周四下午。',
         plan: '确认回访时间，明天的日报里写上结论。',
@@ -110,7 +111,7 @@ export function createSeed(now = new Date()): AppData {
         reviewHour: 16,
         reviewMinute: 10,
       }),
-      make('emp-chen', day2, {
+      make('emp-he', day2, {
         tasks: '区分「还没审」和「审过但评语是空的」，避免空字符串把两种状态混在一起。',
         summary: '准备用「有没有审阅时间」来决定员工还能不能改。只看评语是不是空的会锁错。',
         plan: '把这个状态写到按钮上，员工能看出今天是可改还是已锁定。',
@@ -122,7 +123,7 @@ export function createSeed(now = new Date()): AppData {
         reviewHour: 16,
         reviewMinute: 28,
       }),
-      make('emp-lin', day2, {
+      make('emp-zhan', day2, {
         tasks: '重排上级列表：没审的放前面，自评分用单独的数字标出来。',
         summary: '窄屏下列表和详情改成一次只看一块，详情顶部留返回。宽屏可以并排。',
         plan: '再确认切换日期时要不要留着刚才打开的那一份。',
@@ -134,7 +135,7 @@ export function createSeed(now = new Date()): AppData {
         reviewHour: 16,
         reviewMinute: 40,
       }),
-      make('emp-lin', day3, {
+      make('emp-liu', day3, {
         tasks: '把上周散落在聊天里的待办收成一张表，标出哪些要写进日报。',
         summary: '表已经给到同事。有人希望总结里可以写卡点，不只写完成项。',
         plan: '线框里给总结留够高度，并在旁边提示可以写卡点。',
@@ -146,10 +147,10 @@ export function createSeed(now = new Date()): AppData {
         reviewHour: 15,
         reviewMinute: 5,
       }),
-      make('emp-zhou', day3, {
+      make('emp-he', day3, {
         tasks: '约下周一的客户回访，并把上次没问完的两个问题补进提纲。',
         summary: '客户改到下午，提纲已更新，内部也同步过了。',
-        plan: '回访前和陈浩对一下现在能承诺的范围。',
+        plan: '回访前和付迎迎对一下现在能承诺的范围。',
         selfScore: 8,
         submittedHour: 9,
         submittedMinute: 52,

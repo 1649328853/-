@@ -8,7 +8,7 @@ export function loadState(): AppData {
     const raw = localStorage.getItem(STORAGE_KEY)
     if (raw) {
       const parsed = asAppData(JSON.parse(raw) as unknown)
-      if (parsed) return parsed
+      if (parsed) return isRetiredSample(parsed) ? persist(createSeed(new Date())) : parsed
     }
   } catch {
     // Unreadable storage falls through to a fresh seed.
@@ -41,7 +41,7 @@ function asAppData(value: unknown): AppData | null {
     if (typeof employee.id !== 'string' || typeof employee.name !== 'string') continue
     const name = employee.name.trim()
     if (!name || !employee.id) continue
-    employees.push({ id: employee.id, name })
+    employees.push({ id: employee.id, name, active: employee.active !== false })
   }
   if (employees.length === 0) return null
 
@@ -94,13 +94,22 @@ function asReport(value: unknown): Report | null {
   }
 }
 
+const RETIRED_SAMPLE = ['林晓雨', '陈浩', '周琪']
+
+/** Browsers that only stored the first sample roster get the current four names. */
+function isRetiredSample(data: AppData): boolean {
+  if (data.employees.length !== RETIRED_SAMPLE.length) return false
+  const names = new Set(data.employees.map((employee) => employee.name))
+  return RETIRED_SAMPLE.every((name) => names.has(name))
+}
+
 function asSession(value: Session | null | undefined, employees: Employee[]): Session | null {
   if (!value || typeof value !== 'object') return null
   if (value.role === 'manager' && typeof value.name === 'string' && value.name.trim()) {
     return { role: 'manager', name: value.name.trim(), employeeId: null }
   }
   if (value.role === 'employee' && typeof value.employeeId === 'string') {
-    const employee = employees.find((item) => item.id === value.employeeId)
+    const employee = employees.find((item) => item.id === value.employeeId && item.active)
     if (!employee) return null
     return { role: 'employee', name: employee.name, employeeId: employee.id }
   }

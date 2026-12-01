@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { formatDay, todayShanghai } from './date'
-import { ensureEmployee, saveReview, submitReport, withSession } from './model'
+import { activeEmployees, addEmployee, removeEmployee, saveReview, submitReport, withSession } from './model'
 import { createSeed } from './seed'
 import { loadState, saveState } from './storage'
 import type { AppData, ReportDraft } from './types'
@@ -17,13 +17,15 @@ export function App() {
   }
 
   function enterEmployee(name: string): string | undefined {
-    const created = ensureEmployee(data, name)
-    if (!created.employee) return created.error
+    const trimmed = name.trim()
+    if (!trimmed) return '请填写姓名。'
+    const employee = activeEmployees(data).find((item) => item.name === trimmed)
+    if (!employee) return '请从名单里选择员工。'
     replace(
-      withSession(created.data, {
+      withSession(data, {
         role: 'employee',
-        name: created.employee.name,
-        employeeId: created.employee.id,
+        name: employee.name,
+        employeeId: employee.id,
       }),
     )
     return undefined
@@ -61,9 +63,30 @@ export function App() {
     return undefined
   }
 
+  function addPerson(name: string): string | undefined {
+    const result = addEmployee(data, name)
+    if (result.error) return result.error
+    replace(result.data)
+    return undefined
+  }
+
+  function removePerson(id: string): string | undefined {
+    const result = removeEmployee(data, id)
+    if (result.error) return result.error
+    replace(result.data)
+    return undefined
+  }
+
   const session = data.session
   if (!session || (session.role === 'employee' && !session.employeeId)) {
-    return <HomeScreen employees={data.employees} onEmployee={enterEmployee} onManager={enterManager} onReset={reset} />
+    return (
+      <HomeScreen
+        employees={activeEmployees(data)}
+        onEmployee={enterEmployee}
+        onManager={enterManager}
+        onReset={reset}
+      />
+    )
   }
 
   const today = formatDay(todayShanghai())
@@ -94,7 +117,7 @@ export function App() {
         {session.role === 'employee' && session.employeeId ? (
           <EmployeeScreen data={data} employeeId={session.employeeId} onSubmit={submit} />
         ) : (
-          <ManagerScreen data={data} onReview={review} />
+          <ManagerScreen data={data} onReview={review} onAddEmployee={addPerson} onRemoveEmployee={removePerson} />
         )}
       </main>
     </div>

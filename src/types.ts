@@ -3,6 +3,8 @@ export type Role = 'employee' | 'manager'
 export interface Employee {
   id: string
   name: string
+  /** False after a manager removes them from the picker. Their reports stay. */
+  active: boolean
 }
 
 export interface Report {

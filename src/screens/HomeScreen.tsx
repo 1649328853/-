@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import { passwordAccepted } from '../model'
 import type { Employee, Role } from '../types'
 
 interface HomeScreenProps {
@@ -10,17 +11,22 @@ interface HomeScreenProps {
 
 export function HomeScreen({ employees, onEmployee, onManager, onReset }: HomeScreenProps) {
   const [role, setRole] = useState<Role>('employee')
-  const [pick, setPick] = useState(employees[0]?.id ?? '__new')
-  const [customName, setCustomName] = useState('')
+  const [pick, setPick] = useState(employees[0]?.id ?? '')
   const [managerName, setManagerName] = useState('Gian')
+  const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [askReset, setAskReset] = useState(false)
 
-  const employeeName = pick === '__new' ? customName.trim() : (employees.find((item) => item.id === pick)?.name ?? '')
+  const selected = employees.find((item) => item.id === pick) ?? employees[0]
+  const employeeName = selected?.name ?? ''
   const ready = role === 'manager' ? managerName.trim().length > 0 : employeeName.length > 0
 
   function onSubmit(event: FormEvent) {
     event.preventDefault()
+    if (!passwordAccepted(password)) {
+      setError('密码不正确。')
+      return
+    }
     const nextError = role === 'manager' ? onManager(managerName) : onEmployee(employeeName)
     setError(nextError ?? '')
   }
@@ -30,10 +36,10 @@ export function HomeScreen({ employees, onEmployee, onManager, onReset }: HomeSc
       <div className="home-card">
         <p className="kicker">团队日报</p>
         <h1>员工日报</h1>
-        <p className="lede">员工填写今天的工作，上级按日期查看并留下审阅。不用密码。</p>
+        <p className="lede">填写姓名和身份，输入密码后进入。</p>
         <form onSubmit={onSubmit}>
           <fieldset>
-            <legend>我是</legend>
+            <legend>身份</legend>
             <div className="choices">
               <label className={role === 'employee' ? 'choice on' : 'choice'}>
                 <input
@@ -59,12 +65,14 @@ export function HomeScreen({ employees, onEmployee, onManager, onReset }: HomeSc
           </fieldset>
 
           {role === 'employee' ? (
-            <>
-              <label className="field">
-                <span>姓名</span>
+            <label className="field">
+              <span>姓名</span>
+              {employees.length === 0 ? (
+                <p className="hint stay">名单里还没有员工，请让上级先添加。</p>
+              ) : (
                 <select
                   data-testid="employee-select"
-                  value={employees.some((item) => item.id === pick) ? pick : '__new'}
+                  value={selected?.id ?? ''}
                   onChange={(event) => setPick(event.target.value)}
                 >
                   {employees.map((employee) => (
@@ -72,23 +80,9 @@ export function HomeScreen({ employees, onEmployee, onManager, onReset }: HomeSc
                       {employee.name}
                     </option>
                   ))}
-                  <option value="__new">手动输入新姓名</option>
                 </select>
-              </label>
-              {pick === '__new' || !employees.some((item) => item.id === pick) ? (
-                <label className="field">
-                  <span>新员工姓名</span>
-                  <input
-                    data-testid="custom-name"
-                    value={customName}
-                    maxLength={20}
-                    autoComplete="name"
-                    placeholder="例如 王宁"
-                    onChange={(event) => setCustomName(event.target.value)}
-                  />
-                </label>
-              ) : null}
-            </>
+              )}
+            </label>
           ) : (
             <label className="field">
               <span>姓名</span>
@@ -102,6 +96,17 @@ export function HomeScreen({ employees, onEmployee, onManager, onReset }: HomeSc
               />
             </label>
           )}
+
+          <label className="field">
+            <span>密码</span>
+            <input
+              data-testid="password"
+              type="password"
+              value={password}
+              autoComplete="current-password"
+              onChange={(event) => setPassword(event.target.value)}
+            />
+          </label>
 
           {error ? (
             <p className="error" role="alert">
@@ -131,8 +136,8 @@ export function HomeScreen({ employees, onEmployee, onManager, onReset }: HomeSc
                 onClick={() => {
                   onReset()
                   setAskReset(false)
-                  setPick('emp-lin')
-                  setCustomName('')
+                  setPick('emp-liu')
+                  setPassword('')
                   setError('')
                 }}
               >

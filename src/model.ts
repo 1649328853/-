@@ -25,8 +25,23 @@ export function employeeReports(data: AppData, employeeId: string): Report[] {
     .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0))
 }
 
+/** Shared door password for both roles. Not an account system. */
+export const DEFAULT_PASSWORD = '123456'
+
+export function passwordAccepted(input: string): boolean {
+  return input.trim() === DEFAULT_PASSWORD
+}
+
+export function activeEmployees(data: AppData): Employee[] {
+  return data.employees.filter((employee) => employee.active)
+}
+
 export function employeeName(data: AppData, employeeId: string): string {
   return data.employees.find((employee) => employee.id === employeeId)?.name ?? '未知员工'
+}
+
+export function employeeById(data: AppData, employeeId: string): Employee | undefined {
+  return data.employees.find((employee) => employee.id === employeeId)
 }
 
 export function reviewLabel(report: Pick<Report, 'reviewedAt' | 'review'>): string {
@@ -97,18 +112,41 @@ export function saveReview(
   }
 }
 
-export function ensureEmployee(
+export function addEmployee(
   data: AppData,
   name: string,
   now = new Date(),
-): { data: AppData; employee?: Employee; error?: string } {
+): { data: AppData; error?: string } {
   const trimmed = name.trim()
   if (!trimmed) return { data, error: '请填写姓名。' }
   if (trimmed.length > 20) return { data, error: '姓名请控制在 20 个字以内。' }
   const existing = data.employees.find((employee) => employee.name === trimmed)
-  if (existing) return { data, employee: existing }
-  const employee: Employee = { id: `emp-${now.getTime().toString(36)}`, name: trimmed }
-  return { data: { ...data, employees: [...data.employees, employee] }, employee }
+  if (existing?.active) return { data, error: '已经有这位员工。' }
+  if (existing) {
+    return {
+      data: {
+        ...data,
+        employees: data.employees.map((employee) =>
+          employee.id === existing.id ? { ...employee, active: true } : employee,
+        ),
+      },
+    }
+  }
+  const employee: Employee = { id: `emp-${now.getTime().toString(36)}`, name: trimmed, active: true }
+  return { data: { ...data, employees: [...data.employees, employee] } }
+}
+
+export function removeEmployee(data: AppData, id: string): { data: AppData; error?: string } {
+  const existing = data.employees.find((employee) => employee.id === id && employee.active)
+  if (!existing) return { data, error: '找不到这位员工。' }
+  return {
+    data: {
+      ...data,
+      employees: data.employees.map((employee) =>
+        employee.id === id ? { ...employee, active: false } : employee,
+      ),
+    },
+  }
 }
 
 export function withSession(data: AppData, session: Session): AppData {
