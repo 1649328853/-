@@ -513,7 +513,7 @@ class Handler(BaseHTTPRequestHandler):
         plan = str(body.get("plan", "")).strip()
         score = body.get("selfScore")
         if not tasks or not summary or not plan:
-            raise ValueError("请把今日任务、今日总结和反馈、明日计划都填写完整。")
+            raise ValueError("请把今日工作完成情况、今日总结和反馈、明日计划都填写完整。")
         if not isinstance(score, int) or isinstance(score, bool) or score < 0 or score > 10:
             raise ValueError("自评分需要是 0 到 10 的整数。")
         day = today()

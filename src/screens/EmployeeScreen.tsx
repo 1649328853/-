@@ -47,7 +47,7 @@ export function EmployeeScreen({ data, employeeId, onSubmit, onRemoveFile, onCha
                   <span className={report.reviewedAt ? 'badge done' : 'badge pending'}>{reviewLabel(report)}</span>
                 </summary>
                 <div className="history-body">
-                  <ReadBlock title="今日任务" text={report.tasks} />
+                  <ReadBlock title="今日工作完成情况" text={report.tasks} />
                   <ReadBlock title="今日总结和反馈" text={report.summary} />
                   <ReadBlock title="明日计划" text={report.plan} />
                   <div className="read">
@@ -117,7 +117,7 @@ function ReportForm({
       ) : null}
 
       <label className="field">
-        <span>今日任务</span>
+        <span>今日工作完成情况</span>
         <textarea
           data-testid="tasks"
           aria-required="true"

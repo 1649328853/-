@@ -171,7 +171,7 @@ function ReportDetail({
           <span>/ 10</span>
         </p>
       </div>
-      <ReadBlock title="今日任务" text={report.tasks} />
+      <ReadBlock title="今日工作完成情况" text={report.tasks} />
       <ReadBlock title="今日总结和反馈" text={report.summary} />
       <ReadBlock title="明日计划" text={report.plan} />
       <AttachmentList items={report.attachments} />

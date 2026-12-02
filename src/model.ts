@@ -53,7 +53,7 @@ export function submitReport(
   const summary = draft.summary.trim()
   const plan = draft.plan.trim()
   if (!tasks || !summary || !plan) {
-    return { data, error: '请把今日任务、今日总结和反馈、明日计划都填写完整。' }
+    return { data, error: '请把今日工作完成情况、今日总结和反馈、明日计划都填写完整。' }
   }
   if (!Number.isInteger(draft.selfScore) || draft.selfScore < 0 || draft.selfScore > 10) {
     return { data, error: '自评分需要是 0 到 10 的整数。' }
