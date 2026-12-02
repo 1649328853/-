@@ -3,15 +3,17 @@ import { AttachmentList } from '../attachments'
 import { formatDay, formatDayLong, formatStamp, todayShanghai } from '../date'
 import { employeeReports, findReport, isLocked, reviewLabel } from '../model'
 import type { AppData, Report, ReportDraft } from '../types'
+import { PasswordCard } from './PasswordCard'
 
 interface EmployeeScreenProps {
   data: AppData
   employeeId: string
   onSubmit: (draft: ReportDraft, files: File[]) => Promise<string | undefined>
   onRemoveFile: (reportId: string, fileId: string) => Promise<string | undefined>
+  onChangePassword: (current: string, next: string) => Promise<string | undefined>
 }
 
-export function EmployeeScreen({ data, employeeId, onSubmit, onRemoveFile }: EmployeeScreenProps) {
+export function EmployeeScreen({ data, employeeId, onSubmit, onRemoveFile, onChangePassword }: EmployeeScreenProps) {
   const today = todayShanghai()
   const todayReport = findReport(data, employeeId, today)
   const history = employeeReports(data, employeeId).filter((report) => report.date !== today)
@@ -27,6 +29,7 @@ export function EmployeeScreen({ data, employeeId, onSubmit, onRemoveFile }: Emp
         </p>
       </header>
       <ReportForm todayReport={todayReport} onSubmit={onSubmit} onRemoveFile={onRemoveFile} />
+      <PasswordCard onChangePassword={onChangePassword} />
       <section className="panel" data-testid="history">
         <h2>我的历史</h2>
         {history.length === 0 ? (

@@ -95,18 +95,23 @@ def seed_state() -> dict:
         report("emp-he", day1, "把首页需要的姓名和身份整理成登录前就能选的名单。", "四位同事的名字已经放进默认名单。", "等上级确认还要不要加人。", 9, "名单就用这四位。", 10),
         report("emp-zhan", day1, "看过填写说明，把不清楚的地方记下来。", "任务、总结、计划和自评分这四项够用。", "明天按这个格式交第一份。", 8, "按这四项写就行。", 10),
     ]
+    admin = {"id": "admin", "name": "管理员"}
+    managers = [
+        {
+            "id": "mgr-lead",
+            "name": "主管",
+            "employeeIds": [item["id"] for item in employees],
+        }
+    ]
+    passwords = {admin["id"]: INITIAL_PASSWORD}
+    for person in [*managers, *employees]:
+        passwords[person["id"]] = INITIAL_PASSWORD
     return {
-        "password": "123456",
-        "admin": {"id": "admin", "name": "管理员"},
-        "managers": [
-            {
-                "id": "mgr-lead",
-                "name": "主管",
-                "employeeIds": [item["id"] for item in employees],
-            }
-        ],
+        "admin": admin,
+        "managers": managers,
         "employees": employees,
         "reports": reports,
+        "passwords": passwords,
     }
 
 
@@ -121,14 +126,14 @@ def load_state() -> dict:
         save_state(state)
         return state
     data = json.loads(STATE_PATH.read_text(encoding="utf-8"))
-    data.setdefault("password", "123456")
     data.setdefault("employees", [])
     data.setdefault("reports", [])
     for report in data["reports"]:
         report.setdefault("attachments", [])
-    needs_save = "admin" not in data or not isinstance(data.get("managers"), list)
+    before = json.dumps(data, ensure_ascii=False, sort_keys=True)
     ensure_roles(data)
-    if needs_save:
+    ensure_passwords(data)
+    if json.dumps(data, ensure_ascii=False, sort_keys=True) != before:
         save_state(data)
     return data
 
@@ -151,6 +156,7 @@ def mutate(changer):
 DEFAULT_ADMIN_NAME = "管理员"
 SEEDED_MANAGER_NAME = "主管"
 SEEDED_MANAGER_EMPLOYEES = ["刘飞飞", "付迎迎", "何远涛", "詹静静"]
+INITIAL_PASSWORD = "123456"
 
 
 def ensure_roles(data: dict) -> dict:
@@ -184,6 +190,53 @@ def ensure_roles(data: dict) -> dict:
             cleaned.append({"id": str(item.get("id") or f"mgr-{secrets.token_hex(4)}"), "name": name, "employeeIds": ids})
         data["managers"] = cleaned
     return data
+
+
+def person_ids(data: dict) -> list[str]:
+    ids = [data["admin"]["id"]]
+    ids.extend(item["id"] for item in data.get("managers", []) if item.get("id"))
+    ids.extend(item["id"] for item in data.get("employees", []) if isinstance(item, dict) and item.get("id"))
+    return ids
+
+
+def ensure_passwords(data: dict) -> dict:
+    legacy = data.get("password")
+    raw = data.get("passwords")
+    first = not isinstance(raw, dict)
+    passwords: dict[str, str] = {}
+    if isinstance(raw, dict):
+        for key, value in raw.items():
+            if isinstance(key, str) and isinstance(value, str) and value:
+                passwords[key] = value
+    admin_id = data["admin"]["id"]
+    if first and isinstance(legacy, str) and legacy:
+        passwords[admin_id] = legacy
+    for person_id in person_ids(data):
+        passwords.setdefault(person_id, INITIAL_PASSWORD)
+    data["passwords"] = passwords
+    data.pop("password", None)
+    return data
+
+
+def account_password(state: dict, person_id: str) -> str:
+    value = (state.get("passwords") or {}).get(person_id)
+    if isinstance(value, str) and value:
+        return value
+    return INITIAL_PASSWORD
+
+
+def passwords_match(given: str, expected: str) -> bool:
+    return secrets.compare_digest(given, expected)
+
+
+def session_person_id(session: dict, state: dict) -> str | None:
+    if session.get("role") == "admin":
+        return state["admin"]["id"]
+    if session.get("role") == "manager":
+        return session.get("managerId")
+    if session.get("role") == "employee":
+        return session.get("employeeId")
+    return None
 
 
 def public_manager(manager: dict, with_assignments: bool = True) -> dict:
@@ -253,10 +306,20 @@ def issue_token(session: dict) -> str:
     return token
 
 
-def drop_other_tokens(keep: str) -> None:
+def same_person(left: dict, right: dict) -> bool:
+    if left.get("role") != right.get("role"):
+        return False
+    if left.get("role") == "admin":
+        return True
+    if left.get("role") == "manager":
+        return left.get("managerId") == right.get("managerId")
+    return left.get("employeeId") == right.get("employeeId")
+
+
+def drop_other_tokens_for_person(keep: str, session: dict) -> None:
     with token_lock:
-        for token in list(TOKENS):
-            if token != keep:
+        for token, stored in list(TOKENS.items()):
+            if token != keep and same_person(stored, session):
                 del TOKENS[token]
 
 
@@ -414,26 +477,29 @@ class Handler(BaseHTTPRequestHandler):
         role = body.get("role")
         name = str(body.get("name", "")).strip()
         state = load_state()
-        if not secrets.compare_digest(password, str(state["password"])):
-            self.send_json(401, {"error": "密码不正确。"})
-            return
         if role == "admin":
             admin_name = state["admin"]["name"]
             if name != admin_name:
                 raise ValueError("请使用管理员账号。")
+            person_id = state["admin"]["id"]
             session = {"role": "admin", "name": admin_name, "employeeId": None, "managerId": None}
         elif role == "manager":
             manager = next((item for item in state["managers"] if item["name"] == name), None)
             if not manager:
                 raise ValueError("请从名单里选择上级。")
+            person_id = manager["id"]
             session = {"role": "manager", "name": manager["name"], "employeeId": None, "managerId": manager["id"]}
         elif role == "employee":
             employee = active_named(state, name)
             if not employee:
                 raise ValueError("请从名单里选择员工。")
+            person_id = employee["id"]
             session = {"role": "employee", "name": employee["name"], "employeeId": employee["id"], "managerId": None}
         else:
             raise ValueError("请选择身份。")
+        if not passwords_match(password, account_password(state, person_id)):
+            self.send_json(401, {"error": "密码不正确。"})
+            return
         token = issue_token(session)
         self.send_json(200, {"token": token, "role": session["role"], "name": session["name"], "employeeId": session["employeeId"]})
 
@@ -512,8 +578,11 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("已经有这位员工。")
             if existing:
                 existing["active"] = True
+                state["passwords"].setdefault(existing["id"], INITIAL_PASSWORD)
             else:
-                state["employees"].append({"id": f"emp-{secrets.token_hex(4)}", "name": name, "active": True})
+                employee_id = f"emp-{secrets.token_hex(4)}"
+                state["employees"].append({"id": employee_id, "name": name, "active": True})
+                state["passwords"][employee_id] = INITIAL_PASSWORD
             return view_for(session, state)
 
         self.send_json(200, mutate(change))
@@ -545,7 +614,9 @@ class Handler(BaseHTTPRequestHandler):
         def change(state: dict) -> dict:
             if name == state["admin"]["name"] or any(item["name"] == name for item in state["managers"]):
                 raise ValueError("已经有这个姓名。")
-            state["managers"].append({"id": f"mgr-{secrets.token_hex(4)}", "name": name, "employeeIds": []})
+            manager_id = f"mgr-{secrets.token_hex(4)}"
+            state["managers"].append({"id": manager_id, "name": name, "employeeIds": []})
+            state["passwords"][manager_id] = INITIAL_PASSWORD
             return view_for(session, state)
 
         self.send_json(200, mutate(change))
@@ -585,7 +656,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_json(200, mutate(change))
 
     def change_password(self) -> None:
-        session = self.require(roles=("admin", "manager"))
+        session = self.require()
         if not session:
             return
         body = self.read_json()
@@ -596,15 +667,19 @@ class Handler(BaseHTTPRequestHandler):
         token = self.headers.get("Authorization", "")[7:].strip()
 
         def change(state: dict) -> dict:
-            if not secrets.compare_digest(current, str(state["password"])):
+            person_id = session_person_id(session, state)
+            if not person_id:
+                raise ValueError("请重新登录。")
+            current_password = account_password(state, person_id)
+            if not passwords_match(current, current_password):
                 raise ValueError("当前密码不正确。")
-            if secrets.compare_digest(nxt, str(state["password"])):
+            if passwords_match(nxt, current_password):
                 raise ValueError("新密码和当前密码一样。")
-            state["password"] = nxt
+            state["passwords"][person_id] = nxt
             return {"ok": True}
 
         result = mutate(change)
-        drop_other_tokens(token)
+        drop_other_tokens_for_person(token, session)
         self.send_json(200, result)
 
     def own_report(self, state: dict, session: dict, report_id: str) -> dict:

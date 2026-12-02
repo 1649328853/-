@@ -239,7 +239,7 @@ export function App() {
             onChangePassword={setPassword}
           />
         ) : session.role === 'employee' && session.employeeId ? (
-          <EmployeeScreen data={data} employeeId={session.employeeId} onSubmit={submit} onRemoveFile={dropFile} />
+          <EmployeeScreen data={data} employeeId={session.employeeId} onSubmit={submit} onRemoveFile={dropFile} onChangePassword={setPassword} />
         ) : (
           <ManagerScreen data={data} onReview={review} onChangePassword={setPassword} />
         )}

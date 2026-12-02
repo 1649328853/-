@@ -136,7 +136,7 @@ export function HomeScreen({ employees, managers, adminName, bootError, onEnter 
             {pending ? '正在进入…' : '进入'}
           </button>
         </form>
-        <p className="hint">日报保存在服务器上。换一台电脑，用同一个密码也能看到。</p>
+        <p className="hint">每人有自己的密码，初始是 123456。日报保存在服务器上。</p>
       </div>
     </div>
   )
