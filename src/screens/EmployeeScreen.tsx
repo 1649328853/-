@@ -1,7 +1,7 @@
 import { useId, useState, type CSSProperties, type FormEvent } from 'react'
 import { AttachmentList } from '../attachments'
-import { formatDay, formatDayLong, formatStamp, todayShanghai } from '../date'
-import { employeeReports, findReport, isLocked, reviewLabel } from '../model'
+import { addMonths, daysInMonth, formatDayLong, formatStamp, mondayIndex, monthTitle, todayShanghai } from '../date'
+import { employeeReports, findReport, isLocked } from '../model'
 import type { AppData, Report, ReportDraft } from '../types'
 import { PasswordCard } from './PasswordCard'
 
@@ -15,60 +15,144 @@ interface EmployeeScreenProps {
 
 export function EmployeeScreen({ data, employeeId, onSubmit, onRemoveFile, onChangePassword }: EmployeeScreenProps) {
   const today = todayShanghai()
+  const [selected, setSelected] = useState(today)
+  const [month, setMonth] = useState(today.slice(0, 7))
   const todayReport = findReport(data, employeeId, today)
-  const history = employeeReports(data, employeeId).filter((report) => report.date !== today)
+  const selectedReport = findReport(data, employeeId, selected)
+  const marked = new Set(employeeReports(data, employeeId).map((report) => report.date))
+  const isToday = selected === today
+
+  function choose(day: string) {
+    setSelected(day)
+    setMonth(day.slice(0, 7))
+  }
 
   return (
     <div className="stack">
-      <header className="page-head">
-        <p className="kicker">员工</p>
-        <h2>今天的日报</h2>
-        <p className="lede">{formatDayLong(today)} · 上海时区</p>
-        <p className="hint stay">
-          每人每天一份。上级保存审阅之前可以反复修改；保存之后今天只能查看，不能再改。过去的日期不能补写。
-        </p>
-      </header>
-      <ReportForm todayReport={todayReport} onSubmit={onSubmit} onRemoveFile={onRemoveFile} />
+      <div className="employee-top">
+        <ReportCalendar month={month} selected={selected} today={today} marked={marked} onMonth={setMonth} onSelect={choose} />
+        <header className="page-head">
+          <p className="kicker">员工</p>
+          <h2>{isToday ? '今天的日报' : '这一天的日报'}</h2>
+          <p className="lede">{formatDayLong(selected)} · 上海时区</p>
+          <p className="hint stay">
+            有日报的日期会标出来。今天在上级审阅前可以修改；审阅之后今天只能查看。过去的日期只能看，不能补写。
+          </p>
+        </header>
+      </div>
+      {isToday ? (
+        <ReportForm todayReport={todayReport} onSubmit={onSubmit} onRemoveFile={onRemoveFile} />
+      ) : (
+        <PastDay day={selected} today={today} report={selectedReport} />
+      )}
       <PasswordCard onChangePassword={onChangePassword} />
-      <section className="panel" data-testid="history">
-        <h2>我的历史</h2>
-        {history.length === 0 ? (
-          <p className="muted">还没有更早的日报。</p>
-        ) : (
-          <div>
-            {history.map((report) => (
-              <details key={report.id} className="history-item">
-                <summary>
-                  <span>{formatDay(report.date)}</span>
-                  <span className="score-pill" aria-label={`自评分 ${report.selfScore} 分`}>
-                    <b>{report.selfScore}</b>
-                    <small>/10</small>
-                  </span>
-                  <span className={report.reviewedAt ? 'badge done' : 'badge pending'}>{reviewLabel(report)}</span>
-                </summary>
-                <div className="history-body">
-                  <ReadBlock title="今日工作完成情况" text={report.tasks} />
-                  <ReadBlock title="今日总结和反馈" text={report.summary} />
-                  <ReadBlock title="明日计划" text={report.plan} />
-                  <div className="read">
-                    <h3>上级审阅</h3>
-                    {report.reviewedAt ? (
-                      report.review ? (
-                        <p className="quote">{report.review}</p>
-                      ) : (
-                        <p className="muted">已审阅，评语为空。</p>
-                      )
-                    ) : (
-                      <p className="muted">上级还没审阅。</p>
-                    )}
-                  </div>
-                </div>
-              </details>
-            ))}
-          </div>
-        )}
-      </section>
     </div>
+  )
+}
+
+function ReportCalendar({
+  month,
+  selected,
+  today,
+  marked,
+  onMonth,
+  onSelect,
+}: {
+  month: string
+  selected: string
+  today: string
+  marked: Set<string>
+  onMonth: (month: string) => void
+  onSelect: (day: string) => void
+}) {
+  const count = daysInMonth(month)
+  const lead = mondayIndex(`${month}-01`)
+  const cells = [...Array(lead).fill(null), ...Array.from({ length: count }, (_, index) => index + 1)]
+
+  return (
+    <section className="panel calendar" data-testid="calendar" aria-label="日报日历">
+      <div className="calendar-head">
+        <button type="button" className="btn ghost" data-testid="calendar-prev" onClick={() => onMonth(addMonths(month, -1))}>
+          上月
+        </button>
+        <strong data-testid="calendar-label">{monthTitle(month)}</strong>
+        <button type="button" className="btn ghost" data-testid="calendar-next" onClick={() => onMonth(addMonths(month, 1))}>
+          下月
+        </button>
+      </div>
+      <div className="calendar-grid" role="grid">
+        {['一', '二', '三', '四', '五', '六', '日'].map((label) => (
+          <span key={label} className="calendar-weekday">
+            {label}
+          </span>
+        ))}
+        {cells.map((day, index) => {
+          if (day === null) return <span key={`blank-${index}`} />
+          const date = `${month}-${String(day).padStart(2, '0')}`
+          const hasReport = marked.has(date)
+          return (
+            <button
+              key={date}
+              type="button"
+              className={['cal-day', hasReport ? 'has-report' : '', date === selected ? 'is-selected' : '', date === today ? 'is-today' : ''].filter(Boolean).join(' ')}
+              data-testid={`cal-${date}`}
+              data-has-report={hasReport ? 'true' : 'false'}
+              aria-pressed={date === selected}
+              aria-label={`${date}${hasReport ? '，已有日报' : ''}`}
+              onClick={() => onSelect(date)}
+            >
+              {day}
+            </button>
+          )
+        })}
+      </div>
+      <button type="button" className="btn ghost" data-testid="calendar-today" onClick={() => onSelect(today)}>
+        回到今天
+      </button>
+    </section>
+  )
+}
+
+function PastDay({ day, today, report }: { day: string; today: string; report: Report | undefined }) {
+  if (day > today) {
+    return (
+      <section className="panel" data-testid="past-report">
+        <p className="muted">这一天还没到，不能提前填写。</p>
+      </section>
+    )
+  }
+  if (!report) {
+    return (
+      <section className="panel" data-testid="past-report">
+        <p className="muted">这一天没有日报。</p>
+      </section>
+    )
+  }
+  return (
+    <section className="panel" data-testid="past-report">
+      <p className="hint stay">过去的日报只能查看。</p>
+      <ReadBlock title="今日工作完成情况" text={report.tasks} />
+      <ReadBlock title="今日总结和反馈" text={report.summary} />
+      <ReadBlock title="明日计划" text={report.plan} />
+      <div className="read">
+        <h3>自评分</h3>
+        <p data-testid="past-score">{report.selfScore} / 10</p>
+      </div>
+      <AttachmentList items={report.attachments} />
+      <div className="read" data-testid="past-review">
+        <h3>上级审阅</h3>
+        {report.reviewedAt ? (
+          report.review ? (
+            <p className="quote">{report.review}</p>
+          ) : (
+            <p className="muted">已审阅，评语为空。</p>
+          )
+        ) : (
+          <p className="muted">上级还没审阅。</p>
+        )}
+        {report.reviewedAt ? <p className="hint">审阅于 {formatStamp(report.reviewedAt)}</p> : null}
+      </div>
+    </section>
   )
 }
 
