@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { AttachmentList } from '../attachments'
+import { canDictate, startDictation, type Dictation } from '../speech'
 import { formatDayLong, formatStamp, todayShanghai } from '../date'
 import { activeEmployees, employeeById, employeeName, reportsForDate, reviewLabel } from '../model'
 import type { AppData, Report } from '../types'
@@ -9,12 +10,13 @@ import { ReportCalendar } from './ReportCalendar'
 interface ManagerScreenProps {
   data: AppData
   onReview: (id: string, text: string) => Promise<string | undefined>
+  onDictate: (wav: Blob) => Promise<{ text?: string; error?: string }>
   onAddReviewFile: (reportId: string, file: File) => Promise<string | undefined>
   onRemoveReviewFile: (reportId: string, fileId: string) => Promise<string | undefined>
   onChangePassword: (current: string, next: string) => Promise<string | undefined>
 }
 
-export function ManagerScreen({ data, onReview, onAddReviewFile, onRemoveReviewFile, onChangePassword }: ManagerScreenProps) {
+export function ManagerScreen({ data, onReview, onDictate, onAddReviewFile, onRemoveReviewFile, onChangePassword }: ManagerScreenProps) {
   const today = todayShanghai()
   const [date, setDate] = useState(today)
   const [month, setMonth] = useState(today.slice(0, 7))
@@ -113,7 +115,7 @@ export function ManagerScreen({ data, onReview, onAddReviewFile, onRemoveReviewF
               </button>
             ) : null}
             {selected ? (
-              <ReportDetail report={selected} name={employeeName(data, selected.employeeId)} onReview={onReview} onAddReviewFile={onAddReviewFile} onRemoveReviewFile={onRemoveReviewFile} />
+              <ReportDetail report={selected} name={employeeName(data, selected.employeeId)} onReview={onReview} onDictate={onDictate} onAddReviewFile={onAddReviewFile} onRemoveReviewFile={onRemoveReviewFile} />
             ) : (
               <div className="empty panel">选择一份日报，查看四项内容并填写上级审阅。</div>
             )}
@@ -131,12 +133,14 @@ function ReportDetail({
   report,
   name,
   onReview,
+  onDictate,
   onAddReviewFile,
   onRemoveReviewFile,
 }: {
   report: Report
   name: string
   onReview: (id: string, text: string) => Promise<string | undefined>
+  onDictate: (wav: Blob) => Promise<{ text?: string; error?: string }>
   onAddReviewFile: (reportId: string, file: File) => Promise<string | undefined>
   onRemoveReviewFile: (reportId: string, fileId: string) => Promise<string | undefined>
 }) {
@@ -158,7 +162,7 @@ function ReportDetail({
       <ReadBlock title="今日总结和反馈" text={report.summary} />
       <ReadBlock title="明日计划" text={report.plan} />
       <AttachmentList items={report.attachments} />
-      <ReviewEditor key={report.id} report={report} onReview={onReview} onAddFile={onAddReviewFile} onRemoveFile={onRemoveReviewFile} />
+      <ReviewEditor key={report.id} report={report} onReview={onReview} onDictate={onDictate} onAddFile={onAddReviewFile} onRemoveFile={onRemoveReviewFile} />
     </article>
   )
 }
@@ -166,11 +170,13 @@ function ReportDetail({
 function ReviewEditor({
   report,
   onReview,
+  onDictate,
   onAddFile,
   onRemoveFile,
 }: {
   report: Report
   onReview: (id: string, text: string) => Promise<string | undefined>
+  onDictate: (wav: Blob) => Promise<{ text?: string; error?: string }>
   onAddFile: (reportId: string, file: File) => Promise<string | undefined>
   onRemoveFile: (reportId: string, fileId: string) => Promise<string | undefined>
 }) {
@@ -178,51 +184,59 @@ function ReviewEditor({
   const [text, setText] = useState(report.review)
   const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null)
   const [listening, setListening] = useState(false)
+  const [recognizing, setRecognizing] = useState(false)
   const [fileMessage, setFileMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null)
-  const recognition = useRef<SpeechEngine | null>(null)
-  const baseText = useRef(report.review)
-  const canDictate = speechCtor() !== null
+  const dictation = useRef<Dictation | null>(null)
+  const supported = canDictate()
   const dirty = text.trim() !== report.review
   const saved = report.reviewedAt !== null && !dirty
 
   useEffect(() => {
-    return () => recognition.current?.stop()
+    return () => dictation.current?.cancel()
   }, [])
 
-  function toggleSpeech() {
-    if (!canDictate) return
+  useEffect(() => {
+    if (!listening) return
+    const timer = window.setTimeout(() => void toggleSpeech(), 60_000)
+    return () => window.clearTimeout(timer)
+  }, [listening])
+
+  async function toggleSpeech() {
+    if (!supported || recognizing) return
     if (listening) {
-      recognition.current?.stop()
+      const wav = await dictation.current?.stop()
+      dictation.current = null
       setListening(false)
+      if (!wav) {
+        setMessage({ kind: 'error', text: '没有听清，请再说一次。' })
+        return
+      }
+      setRecognizing(true)
+      setMessage(null)
+      const result = await onDictate(wav)
+      setRecognizing(false)
+      if (result.error) {
+        setMessage({ kind: 'error', text: result.error })
+        return
+      }
+      if (!result.text) {
+        setMessage({ kind: 'error', text: '没有听清，请再说一次。' })
+        return
+      }
+      setText((current) => joinSpeech(current, result.text ?? '').slice(0, 2000))
       return
     }
-    const Ctor = speechCtor()
-    if (!Ctor) return
-    const engine = new Ctor()
-    engine.lang = 'zh-CN'
-    engine.continuous = true
-    engine.interimResults = true
-    baseText.current = text
-    engine.onresult = (event) => {
-      let spoken = ''
-      for (let index = 0; index < event.results.length; index += 1) {
-        spoken += event.results[index][0].transcript
-      }
-      setText(joinSpeech(baseText.current, spoken).slice(0, 2000))
-    }
-    engine.onerror = (event) => {
-      if (event.error === 'aborted' || event.error === 'no-speech') return
-      setListening(false)
+    try {
+      dictation.current = await startDictation()
+      setListening(true)
+      setMessage(null)
+    } catch (error) {
+      const name = error instanceof DOMException ? error.name : ''
       setMessage({
         kind: 'error',
-        text: event.error === 'not-allowed' ? '没有麦克风权限。请允许后再试。' : '语音没有识别成功。',
+        text: name === 'NotAllowedError' || name === 'SecurityError' ? '没有麦克风权限。请允许后再试。' : '这个浏览器不能语音输入。',
       })
     }
-    engine.onend = () => setListening(false)
-    recognition.current = engine
-    setListening(true)
-    setMessage(null)
-    engine.start()
   }
 
   return (
@@ -239,12 +253,14 @@ function ReviewEditor({
         />
       </label>
       <div className="actions">
-        <button type="button" className="btn ghost" data-testid="dictate-review" disabled={!canDictate} onClick={toggleSpeech}>
-          {listening ? '停止语音' : '语音输入'}
+        <button type="button" className="btn ghost" data-testid="dictate-review" disabled={!supported || recognizing} onClick={() => void toggleSpeech()}>
+          {recognizing ? '正在识别' : listening ? '停止语音' : '语音输入'}
         </button>
       </div>
-      {canDictate ? (
-        <p className="hint stay">{listening ? '正在听，说完可以改文字再保存。' : '用中文说话，识别结果会写进审阅，保存前可以改。'}</p>
+      {supported ? (
+        <p className="hint stay">
+          {recognizing ? '正在把语音转成文字。' : listening ? '正在听，说完可以改文字再保存。' : '用中文说话，识别结果会写进审阅，保存前可以改。'}
+        </p>
       ) : (
         <p className="hint stay" data-testid="dictate-unavailable">
           这个浏览器不能语音输入。
@@ -324,30 +340,6 @@ function ReviewEditor({
       ) : null}
     </div>
   )
-}
-
-interface SpeechResultList {
-  length: number
-  [index: number]: { isFinal: boolean; 0: { transcript: string } }
-}
-
-interface SpeechEngine {
-  lang: string
-  continuous: boolean
-  interimResults: boolean
-  onresult: ((event: { results: SpeechResultList }) => void) | null
-  onerror: ((event: { error: string }) => void) | null
-  onend: (() => void) | null
-  start: () => void
-  stop: () => void
-}
-
-function speechCtor(): (new () => SpeechEngine) | null {
-  const host = window as Window & {
-    SpeechRecognition?: new () => SpeechEngine
-    webkitSpeechRecognition?: new () => SpeechEngine
-  }
-  return host.SpeechRecognition ?? host.webkitSpeechRecognition ?? null
 }
 
 function joinSpeech(base: string, spoken: string): string {

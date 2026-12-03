@@ -13,6 +13,7 @@ import {
   removeManager,
   saveReview,
   setAssignments,
+  transcribeSpeech,
   submitReport,
   uploadAttachment,
   uploadReviewAttachment,
@@ -136,6 +137,15 @@ export function App() {
       return undefined
     } catch (error) {
       return error instanceof Error ? error.message : '删除没有成功。'
+    }
+  }
+
+  async function dictate(wav: Blob): Promise<{ text?: string; error?: string }> {
+    if (!session) return { error: '请先登录。' }
+    try {
+      return { text: await transcribeSpeech(session.token, wav) }
+    } catch (error) {
+      return { error: error instanceof Error ? error.message : '语音没有识别成功。' }
     }
   }
 
@@ -263,7 +273,7 @@ export function App() {
         ) : session.role === 'employee' && session.employeeId ? (
           <EmployeeScreen data={data} employeeId={session.employeeId} onSubmit={submit} onRemoveFile={dropFile} onChangePassword={setPassword} />
         ) : (
-          <ManagerScreen data={data} onReview={review} onAddReviewFile={addReviewFile} onRemoveReviewFile={dropReviewFile} onChangePassword={setPassword} />
+          <ManagerScreen data={data} onReview={review} onDictate={dictate} onAddReviewFile={addReviewFile} onRemoveReviewFile={dropReviewFile} onChangePassword={setPassword} />
         )}
       </main>
     </div>

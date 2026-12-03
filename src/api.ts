@@ -108,6 +108,11 @@ export async function removeReviewAttachment(token: string, reportId: string, fi
   )
 }
 
+export async function transcribeSpeech(token: string, wav: Blob): Promise<string> {
+  const payload = await request('/api/speech', { method: 'POST', token, body: wav, contentType: 'audio/wav' })
+  return typeof payload.text === 'string' ? payload.text.trim() : ''
+}
+
 export async function saveReview(token: string, id: string, review: string): Promise<PublicState> {
   return asState(await request(`/api/reports/${encodeURIComponent(id)}/review`, { method: 'POST', token, json: { review } }))
 }
@@ -138,7 +143,7 @@ export async function changePassword(token: string, current: string, next: strin
 
 async function request(
   path: string,
-  options: { method?: string; token?: string; json?: unknown; body?: BodyInit } = {},
+  options: { method?: string; token?: string; json?: unknown; body?: BodyInit; contentType?: string } = {},
 ): Promise<Record<string, unknown>> {
   const headers = new Headers()
   if (options.token) headers.set('Authorization', `Bearer ${options.token}`)
@@ -146,6 +151,8 @@ async function request(
   if (options.json !== undefined) {
     headers.set('Content-Type', 'application/json')
     body = JSON.stringify(options.json)
+  } else if (options.contentType) {
+    headers.set('Content-Type', options.contentType)
   }
   let response: Response
   try {

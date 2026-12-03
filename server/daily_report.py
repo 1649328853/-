@@ -7,6 +7,8 @@ import json
 import os
 import re
 import secrets
+import sys
+import tempfile
 import threading
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -21,6 +23,8 @@ UPLOAD_DIR = ROOT / "uploads"
 LOCK_PATH = ROOT / ".lock"
 MAX_BYTES = 100 * 1024 * 1024
 MAX_FILES = 20
+SPEECH_MAX = 3 * 1024 * 1024
+MODEL_DIR = ROOT / "models" / "faster-whisper-small"
 CN = timezone(timedelta(hours=8))
 BLOCKED_EXT = {
     ".html",
@@ -40,6 +44,8 @@ BLOCKED_EXT = {
 
 file_lock = threading.Lock()
 token_lock = threading.Lock()
+speech_lock = threading.Lock()
+speech_model = None
 TOKENS: dict[str, dict[str, str | None]] = {}
 
 
@@ -445,6 +451,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.add_manager()
             elif path == "/api/password":
                 self.change_password()
+            elif path == "/api/speech":
+                self.transcribe_speech()
             elif match := re.fullmatch(r"/api/reports/([^/]+)/review", path):
                 self.save_review(unquote(match.group(1)))
             elif match := re.fullmatch(r"/api/reports/([^/]+)/review-attachments", path):
@@ -699,6 +707,29 @@ class Handler(BaseHTTPRequestHandler):
             raise ValueError("上级已审阅，不能再改附件。")
         return report
 
+    def transcribe_speech(self) -> None:
+        session = self.require("manager")
+        if not session:
+            return
+        content_type = self.headers.get("Content-Type", "")
+        if "audio/wav" not in content_type and "application/octet-stream" not in content_type:
+            raise ValueError("请发送语音。")
+        length = int(self.headers.get("Content-Length", "0") or "0")
+        if length > SPEECH_MAX:
+            raise ValueError("语音太长。请说短一些再试。")
+        payload = self.read_body()
+        if len(payload) < 1000:
+            raise ValueError("没有听清，请再说一次。")
+        try:
+            text = transcribe_wav(payload)
+        except ValueError:
+            raise
+        except Exception as error:
+            sys.stderr.write(f"speech failed: {type(error).__name__}\n")
+            self.send_json(500, {"error": "语音没有识别成功。"})
+            return
+        self.send_json(200, {"text": text})
+
     def add_attachment(self, report_id: str) -> None:
         session = self.require("employee")
         if not session:
@@ -858,6 +889,42 @@ def one_file(body: bytes, content_type: str) -> tuple[str, bytes, str]:
         mime = mime_match.group(1).strip() if mime_match else "application/octet-stream"
         return filename, data, mime
     raise ValueError("请选择一个文件。")
+
+
+def ensure_model():
+    global speech_model
+    if speech_model is not None:
+        return speech_model
+    if not (MODEL_DIR / "model.bin").is_file():
+        raise ValueError("语音识别暂时不可用。")
+    from faster_whisper import WhisperModel
+
+    speech_model = WhisperModel(str(MODEL_DIR), device="cpu", compute_type="int8", cpu_threads=2)
+    return speech_model
+
+
+def transcribe_wav(payload: bytes) -> str:
+    if payload[:4] != b"RIFF" or b"WAVE" not in payload[:12]:
+        raise ValueError("请发送语音。")
+    with speech_lock:
+        model = ensure_model()
+        descriptor, path = tempfile.mkstemp(prefix="review-speech-", suffix=".wav")
+        try:
+            with os.fdopen(descriptor, "wb") as handle:
+                handle.write(payload)
+            segments, _info = model.transcribe(
+                path,
+                language="zh",
+                task="transcribe",
+                beam_size=1,
+                vad_filter=False,
+                condition_on_previous_text=False,
+                temperature=0.0,
+                without_timestamps=True,
+            )
+            return "".join(segment.text for segment in segments).strip()
+        finally:
+            Path(path).unlink(missing_ok=True)
 
 
 def main() -> None:
