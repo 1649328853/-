@@ -1,9 +1,10 @@
 import { useEffect, useId, useState } from 'react'
 import { AttachmentList } from '../attachments'
-import { addDays, formatDayLong, formatStamp, todayShanghai } from '../date'
+import { formatDayLong, formatStamp, todayShanghai } from '../date'
 import { activeEmployees, employeeById, employeeName, reportsForDate, reviewLabel } from '../model'
 import type { AppData, Report } from '../types'
 import { PasswordCard } from './PasswordCard'
+import { ReportCalendar } from './ReportCalendar'
 
 interface ManagerScreenProps {
   data: AppData
@@ -14,6 +15,7 @@ interface ManagerScreenProps {
 export function ManagerScreen({ data, onReview, onChangePassword }: ManagerScreenProps) {
   const today = todayShanghai()
   const [date, setDate] = useState(today)
+  const [month, setMonth] = useState(today.slice(0, 7))
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const narrow = useNarrow()
 
@@ -26,57 +28,29 @@ export function ManagerScreen({ data, onReview, onChangePassword }: ManagerScree
   function move(next: string) {
     if (!next || next > today) return
     setDate(next)
+    setMonth(next.slice(0, 7))
     setSelectedId(null)
   }
+
+  const marked = new Set(data.reports.map((report) => report.date))
 
   const showList = !narrow || !selected
   const showDetail = !narrow || Boolean(selected)
 
   return (
     <div className="stack">
+      <div className="work-layout">
+        <ReportCalendar month={month} selected={date} today={today} marked={marked} onMonth={setMonth} onSelect={move} allowFuture={false} />
+        <div className="work-main">
       <div className="daybar">
         <div>
           <p className="kicker">上级</p>
           <h2 data-testid="day-label">{formatDayLong(date)}</h2>
         </div>
-        <div className="day-controls">
-          <button type="button" className="btn ghost day-prev" data-testid="date-prev" onClick={() => move(addDays(date, -1))}>
-            前一天
-          </button>
-          <input
-            className="day-input"
-            data-testid="date-input"
-            type="date"
-            value={date}
-            max={today}
-            aria-label="选择日期"
-            onChange={(event) => move(event.target.value)}
-          />
-          <button
-            type="button"
-            className="btn ghost day-next"
-            data-testid="date-next"
-            disabled={date >= today}
-            onClick={() => move(addDays(date, 1))}
-          >
-            后一天
-          </button>
-          <button
-            type="button"
-            className="btn ghost day-today"
-            data-testid="date-today"
-            onClick={() => move(today)}
-            disabled={date === today}
-          >
-            今天
-          </button>
-        </div>
       </div>
       <p className="hint stay" data-testid="day-summary">
         已提交 {dayReports.length} 人，待审阅 {pending} 份，未提交 {missing.length} 人
       </p>
-
-      <PasswordCard onChangePassword={onChangePassword} />
 
       <div className="board">
         {showList ? (
@@ -144,6 +118,9 @@ export function ManagerScreen({ data, onReview, onChangePassword }: ManagerScree
           </div>
         ) : null}
       </div>
+        </div>
+      </div>
+      <PasswordCard onChangePassword={onChangePassword} />
     </div>
   )
 }

@@ -1,9 +1,10 @@
 import { useId, useState, type CSSProperties, type FormEvent } from 'react'
 import { AttachmentList } from '../attachments'
-import { addMonths, daysInMonth, formatDayLong, formatStamp, mondayIndex, monthTitle, todayShanghai } from '../date'
+import { formatDayLong, formatStamp, todayShanghai } from '../date'
 import { employeeReports, findReport, isLocked } from '../model'
 import type { AppData, Report, ReportDraft } from '../types'
 import { PasswordCard } from './PasswordCard'
+import { ReportCalendar } from './ReportCalendar'
 
 interface EmployeeScreenProps {
   data: AppData
@@ -29,87 +30,26 @@ export function EmployeeScreen({ data, employeeId, onSubmit, onRemoveFile, onCha
 
   return (
     <div className="stack">
-      <div className="employee-top">
+      <div className="work-layout">
         <ReportCalendar month={month} selected={selected} today={today} marked={marked} onMonth={setMonth} onSelect={choose} />
-        <header className="page-head">
-          <p className="kicker">员工</p>
-          <h2>{isToday ? '今天的日报' : '这一天的日报'}</h2>
-          <p className="lede">{formatDayLong(selected)} · 上海时区</p>
-          <p className="hint stay">
-            有日报的日期会标出来。今天在上级审阅前可以修改；审阅之后今天只能查看。过去的日期只能看，不能补写。
-          </p>
-        </header>
+        <div className="work-main">
+          <header className="page-head">
+            <p className="kicker">员工</p>
+            <h2>{isToday ? '今天的日报' : '这一天的日报'}</h2>
+            <p className="lede">{formatDayLong(selected)} · 上海时区</p>
+            <p className="hint stay">
+              有日报的日期会标出来。今天在上级审阅前可以修改；审阅之后今天只能查看。过去的日期只能看，不能补写。
+            </p>
+          </header>
+          {isToday ? (
+            <ReportForm todayReport={todayReport} onSubmit={onSubmit} onRemoveFile={onRemoveFile} />
+          ) : (
+            <PastDay day={selected} today={today} report={selectedReport} />
+          )}
+        </div>
       </div>
-      {isToday ? (
-        <ReportForm todayReport={todayReport} onSubmit={onSubmit} onRemoveFile={onRemoveFile} />
-      ) : (
-        <PastDay day={selected} today={today} report={selectedReport} />
-      )}
       <PasswordCard onChangePassword={onChangePassword} />
     </div>
-  )
-}
-
-function ReportCalendar({
-  month,
-  selected,
-  today,
-  marked,
-  onMonth,
-  onSelect,
-}: {
-  month: string
-  selected: string
-  today: string
-  marked: Set<string>
-  onMonth: (month: string) => void
-  onSelect: (day: string) => void
-}) {
-  const count = daysInMonth(month)
-  const lead = mondayIndex(`${month}-01`)
-  const cells = [...Array(lead).fill(null), ...Array.from({ length: count }, (_, index) => index + 1)]
-
-  return (
-    <section className="panel calendar" data-testid="calendar" aria-label="日报日历">
-      <div className="calendar-head">
-        <button type="button" className="btn ghost" data-testid="calendar-prev" onClick={() => onMonth(addMonths(month, -1))}>
-          上月
-        </button>
-        <strong data-testid="calendar-label">{monthTitle(month)}</strong>
-        <button type="button" className="btn ghost" data-testid="calendar-next" onClick={() => onMonth(addMonths(month, 1))}>
-          下月
-        </button>
-      </div>
-      <div className="calendar-grid" role="grid">
-        {['一', '二', '三', '四', '五', '六', '日'].map((label) => (
-          <span key={label} className="calendar-weekday">
-            {label}
-          </span>
-        ))}
-        {cells.map((day, index) => {
-          if (day === null) return <span key={`blank-${index}`} />
-          const date = `${month}-${String(day).padStart(2, '0')}`
-          const hasReport = marked.has(date)
-          return (
-            <button
-              key={date}
-              type="button"
-              className={['cal-day', hasReport ? 'has-report' : '', date === selected ? 'is-selected' : '', date === today ? 'is-today' : ''].filter(Boolean).join(' ')}
-              data-testid={`cal-${date}`}
-              data-has-report={hasReport ? 'true' : 'false'}
-              aria-pressed={date === selected}
-              aria-label={`${date}${hasReport ? '，已有日报' : ''}`}
-              onClick={() => onSelect(date)}
-            >
-              {day}
-            </button>
-          )
-        })}
-      </div>
-      <button type="button" className="btn ghost" data-testid="calendar-today" onClick={() => onSelect(today)}>
-        回到今天
-      </button>
-    </section>
   )
 }
 
