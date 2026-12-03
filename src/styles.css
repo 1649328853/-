@@ -160,20 +160,109 @@ h3 { font-size: 14px; font-weight: 650; }
   justify-items: center;
   gap: 14px;
   padding: 32px 16px 48px;
+  color: #2b2540;
+  background-color: #f4f1fb;
+  background-image:
+    radial-gradient(circle at 14% 12%, rgba(217, 195, 241, 0.7), transparent 32%),
+    radial-gradient(circle at 90% 88%, rgba(253, 87, 199, 0.14), transparent 28%),
+    linear-gradient(135deg, #f4f1fb, #e7d8f6);
+  font-family: "Source Han Sans SC", "Noto Sans SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
 }
 
 .home-card {
+  position: relative;
   width: min(460px, 100%);
-  background: var(--card);
-  border: 1px solid var(--line);
-  border-radius: 22px;
-  padding: 26px 22px 22px;
-  box-shadow: var(--shadow);
+  overflow: hidden;
+  background: #fff;
+  border: 0;
+  border-radius: 16px;
+  padding: 22px 22px 28px;
+  box-shadow: 0 18px 40px rgba(17, 5, 89, 0.08);
   display: grid;
   gap: 8px;
 }
 
-.home-card form { display: grid; gap: 12px; margin-top: 8px; }
+.home-card::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 6px;
+  background: linear-gradient(90deg, #6d31cd, #fd57c7);
+}
+
+.brand-lockup {
+  width: min(176px, 48%);
+  height: auto;
+  justify-self: center;
+  margin: 2px auto 0;
+}
+
+.brand-slogan {
+  margin: 0;
+  text-align: center;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  background: linear-gradient(90deg, #6d31cd, #fd57c7);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.home-card h1 {
+  text-align: center;
+  color: #110559;
+  font-size: 28px;
+}
+
+.home-card .lede,
+.home-card .hint { text-align: center; color: #5c5470; }
+
+.home-card form { display: grid; gap: 12px; margin-top: 8px; text-align: left; }
+
+.home-card .choice {
+  border-color: #e4d8f4;
+  background: #fff;
+  color: #2b2540;
+}
+
+.home-card .choice.on {
+  border-color: #6d31cd;
+  background: #f4f1fb;
+  color: #6d31cd;
+}
+
+.home-card .choice:has(input:focus-visible) {
+  outline-color: #6d31cd;
+}
+
+.home-card .field { color: #2b2540; }
+
+.home-card .field input,
+.home-card .field select {
+  border-color: #e4d8f4;
+  color: #2b2540;
+  background: #fff;
+}
+
+.home-card .field input:focus,
+.home-card .field select:focus {
+  border-color: #6d31cd;
+  outline: 2px solid rgba(109, 49, 205, 0.28);
+  outline-offset: 1px;
+}
+
+.home-card .btn.wide {
+  background: linear-gradient(90deg, #6d31cd, #fd57c7);
+  color: #fff;
+  border: 0;
+}
+
+.home-card .btn.wide:disabled { opacity: 0.5; }
+
+.home-card .error { color: #c23162; }
 
 .home-reset { width: min(460px, 100%); text-align: center; }
 

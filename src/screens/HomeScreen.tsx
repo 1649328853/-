@@ -52,7 +52,8 @@ export function HomeScreen({ employees, managers, adminName, bootError, onEnter 
   return (
     <div className="home-wrap">
       <div className="home-card">
-        <p className="kicker">团队日报</p>
+        <img className="brand-lockup" src="/duoduomate-lockup.png" alt="朵朵玛特 Duo Duo Mate" />
+        <p className="brand-slogan">相聚，就有新乐趣</p>
         <h1>员工日报</h1>
         <p className="lede">填写姓名和身份，输入密码后进入。</p>
         <form onSubmit={onSubmit}>
