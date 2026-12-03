@@ -19,6 +19,7 @@ export function HomeScreen({ employees, managers, adminName, bootError, onEnter 
   const [pick, setPick] = useState(employees[0]?.id ?? '')
   const [managerId, setManagerId] = useState(managers[0]?.id ?? '')
   const [password, setPassword] = useState('')
+  const [passwordReady, setPasswordReady] = useState(false)
   const [error, setError] = useState(bootError)
   const [pending, setPending] = useState(false)
 
@@ -56,7 +57,7 @@ export function HomeScreen({ employees, managers, adminName, bootError, onEnter 
         <p className="brand-slogan">相聚，就有新乐趣</p>
         <h1>员工日报</h1>
         <p className="lede">填写姓名和身份，输入密码后进入。</p>
-        <form onSubmit={onSubmit}>
+        <form autoComplete="off" onSubmit={onSubmit}>
           <fieldset>
             <legend>身份</legend>
             <div className="choices roles">
@@ -121,8 +122,14 @@ export function HomeScreen({ employees, managers, adminName, bootError, onEnter 
             <input
               data-testid="password"
               type="password"
+              name="report-passcode"
               value={password}
-              autoComplete="current-password"
+              autoComplete="off"
+              readOnly={!passwordReady}
+              onFocus={(event) => {
+                event.currentTarget.readOnly = false
+                setPasswordReady(true)
+              }}
               onChange={(event) => setPassword(event.target.value)}
             />
           </label>
