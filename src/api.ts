@@ -92,6 +92,22 @@ export async function removeAttachment(token: string, reportId: string, fileId: 
   )
 }
 
+export async function uploadReviewAttachment(token: string, reportId: string, file: File): Promise<PublicState> {
+  if (file.size > MAX_FILE_BYTES) throw new Error('文件太大。单个文件不能超过 100MB。')
+  const form = new FormData()
+  form.append('file', file, file.name)
+  return asState(await request(`/api/reports/${encodeURIComponent(reportId)}/review-attachments`, { method: 'POST', token, body: form }))
+}
+
+export async function removeReviewAttachment(token: string, reportId: string, fileId: string): Promise<PublicState> {
+  return asState(
+    await request(`/api/reports/${encodeURIComponent(reportId)}/review-attachments/${encodeURIComponent(fileId)}`, {
+      method: 'DELETE',
+      token,
+    }),
+  )
+}
+
 export async function saveReview(token: string, id: string, review: string): Promise<PublicState> {
   return asState(await request(`/api/reports/${encodeURIComponent(id)}/review`, { method: 'POST', token, json: { review } }))
 }
@@ -199,12 +215,8 @@ function asReport(value: unknown): Report | null {
   if (!(report.reviewedAt === null || typeof report.reviewedAt === 'string')) return null
   if (typeof report.submittedAt !== 'string' || typeof report.updatedAt !== 'string') return null
   if (typeof report.selfScore !== 'number' || !Number.isInteger(report.selfScore)) return null
-  const attachments = Array.isArray(report.attachments)
-    ? report.attachments.flatMap((item) => {
-        const file = asAttachment(item)
-        return file ? [file] : []
-      })
-    : []
+  const attachments = asAttachmentList(report.attachments)
+  const reviewAttachments = asAttachmentList(report.reviewAttachments)
   return {
     id: `${report.employeeId}:${report.date}`,
     employeeId: report.employeeId,
@@ -216,9 +228,18 @@ function asReport(value: unknown): Report | null {
     review: report.reviewedAt ? report.review.trim() : '',
     reviewedAt: report.reviewedAt,
     attachments,
+    reviewAttachments,
     submittedAt: report.submittedAt,
     updatedAt: report.updatedAt,
   }
+}
+
+function asAttachmentList(value: unknown): Attachment[] {
+  if (!Array.isArray(value)) return []
+  return value.flatMap((item) => {
+    const file = asAttachment(item)
+    return file ? [file] : []
+  })
 }
 
 function asAttachment(value: unknown): Attachment | null {

@@ -75,6 +75,7 @@ export function submitReport(
     selfScore: draft.selfScore,
     review: '',
     attachments: existing?.attachments ?? [],
+    reviewAttachments: existing?.reviewAttachments ?? [],
     reviewedAt: null,
     submittedAt: existing?.submittedAt ?? now.toISOString(),
     updatedAt: now.toISOString(),

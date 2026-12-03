@@ -27,6 +27,7 @@ function make(employeeId: string, date: string, fields: SeedFields): Report {
     selfScore: fields.selfScore,
     review: reviewed ? (fields.review ?? '').trim() : '',
     attachments: [],
+    reviewAttachments: [],
     reviewedAt: reviewed ? atShanghai(date, fields.reviewHour ?? 16, fields.reviewMinute ?? 0) : null,
     submittedAt,
     updatedAt: submittedAt,

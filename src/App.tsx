@@ -8,12 +8,14 @@ import {
   login,
   readSession,
   removeAttachment,
+  removeReviewAttachment,
   removeEmployee,
   removeManager,
   saveReview,
   setAssignments,
   submitReport,
   uploadAttachment,
+  uploadReviewAttachment,
   writeSession,
   type RosterInfo,
   type SavedSession,
@@ -137,6 +139,26 @@ export function App() {
     }
   }
 
+  async function addReviewFile(reportId: string, file: File): Promise<string | undefined> {
+    if (!session) return '请先登录。'
+    try {
+      apply(await uploadReviewAttachment(session.token, reportId, file))
+      return undefined
+    } catch (error) {
+      return error instanceof Error ? error.message : '上传没有成功。'
+    }
+  }
+
+  async function dropReviewFile(reportId: string, fileId: string): Promise<string | undefined> {
+    if (!session) return '请先登录。'
+    try {
+      apply(await removeReviewAttachment(session.token, reportId, fileId))
+      return undefined
+    } catch (error) {
+      return error instanceof Error ? error.message : '移除没有成功。'
+    }
+  }
+
   async function dropFile(reportId: string, fileId: string): Promise<string | undefined> {
     if (!session) return '请先登录。'
     try {
@@ -241,7 +263,7 @@ export function App() {
         ) : session.role === 'employee' && session.employeeId ? (
           <EmployeeScreen data={data} employeeId={session.employeeId} onSubmit={submit} onRemoveFile={dropFile} onChangePassword={setPassword} />
         ) : (
-          <ManagerScreen data={data} onReview={review} onChangePassword={setPassword} />
+          <ManagerScreen data={data} onReview={review} onAddReviewFile={addReviewFile} onRemoveReviewFile={dropReviewFile} onChangePassword={setPassword} />
         )}
       </main>
     </div>

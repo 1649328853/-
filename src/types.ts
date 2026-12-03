@@ -32,6 +32,7 @@ export interface Report {
   selfScore: number
   review: string
   attachments: Attachment[]
+  reviewAttachments: Attachment[]
   /**
    * When the manager last saved a review. Null means not reviewed yet.
    * An empty review string with a timestamp still counts as reviewed.

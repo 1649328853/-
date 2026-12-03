@@ -130,6 +130,7 @@ def load_state() -> dict:
     data.setdefault("reports", [])
     for report in data["reports"]:
         report.setdefault("attachments", [])
+        report.setdefault("reviewAttachments", [])
     before = json.dumps(data, ensure_ascii=False, sort_keys=True)
     ensure_roles(data)
     ensure_passwords(data)
@@ -269,6 +270,7 @@ def public_report(report: dict) -> dict:
         "review": report["review"],
         "reviewedAt": report["reviewedAt"],
         "attachments": report.get("attachments") or [],
+        "reviewAttachments": report.get("reviewAttachments") or [],
         "submittedAt": report["submittedAt"],
         "updatedAt": report["updatedAt"],
     }
@@ -445,6 +447,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.change_password()
             elif match := re.fullmatch(r"/api/reports/([^/]+)/review", path):
                 self.save_review(unquote(match.group(1)))
+            elif match := re.fullmatch(r"/api/reports/([^/]+)/review-attachments", path):
+                self.add_review_attachment(unquote(match.group(1)))
             elif match := re.fullmatch(r"/api/reports/([^/]+)/attachments", path):
                 self.add_attachment(unquote(match.group(1)))
             elif match := re.fullmatch(r"/api/employees/([^/]+)/remove", path):
@@ -462,12 +466,16 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_DELETE(self) -> None:
         path = self.path.split("?", 1)[0]
-        match = re.fullmatch(r"/api/reports/([^/]+)/attachments/([^/]+)", path)
+        review_match = re.fullmatch(r"/api/reports/([^/]+)/review-attachments/([^/]+)", path)
+        match = review_match or re.fullmatch(r"/api/reports/([^/]+)/attachments/([^/]+)", path)
         if not match:
             self.send_json(404, {"error": "找不到这个地址。"})
             return
         try:
-            self.remove_attachment(unquote(match.group(1)), unquote(match.group(2)))
+            if review_match:
+                self.remove_review_attachment(unquote(match.group(1)), unquote(match.group(2)))
+            else:
+                self.remove_attachment(unquote(match.group(1)), unquote(match.group(2)))
         except ValueError as error:
             self.send_json(400, {"error": str(error)})
 
@@ -535,6 +543,7 @@ class Handler(BaseHTTPRequestHandler):
                 "review": "",
                 "reviewedAt": None,
                 "attachments": list(existing.get("attachments") or []) if existing else [],
+                "reviewAttachments": list(existing.get("reviewAttachments") or []) if existing else [],
                 "submittedAt": existing["submittedAt"] if existing else stamp,
                 "updatedAt": stamp,
             }
@@ -699,22 +708,7 @@ class Handler(BaseHTTPRequestHandler):
             raise ValueError("请选择一个文件。")
         body = self.read_body()
         filename, payload, mime = one_file(body, content_type)
-        if not payload:
-            raise ValueError("请选择一个文件。")
-        if len(payload) > MAX_BYTES:
-            raise ValueError("文件太大。单个文件不能超过 100MB。")
-        ext = safe_ext(filename)
-        stored = secrets.token_hex(16) + ext
-        target = UPLOAD_DIR / stored
-        target.write_bytes(payload)
-        attachment = {
-            "id": secrets.token_hex(8),
-            "name": display_name(filename),
-            "mime": mime or "application/octet-stream",
-            "size": len(payload),
-            "url": f"/uploads/{stored}",
-            "stored": stored,
-        }
+        attachment, target = store_upload(filename, payload, mime)
 
         def change(state: dict) -> dict:
             report = self.own_report(state, session, report_id)
@@ -757,6 +751,84 @@ class Handler(BaseHTTPRequestHandler):
         if removed and removed.get("stored"):
             (UPLOAD_DIR / Path(str(removed["stored"])).name).unlink(missing_ok=True)
         self.send_json(200, result)
+
+    def add_review_attachment(self, report_id: str) -> None:
+        session = self.require("manager")
+        if not session:
+            return
+        content_type = self.headers.get("Content-Type", "")
+        if "multipart/form-data" not in content_type:
+            raise ValueError("请选择一个文件。")
+        body = self.read_body()
+        filename, payload, mime = one_file(body, content_type)
+        attachment, target = store_upload(filename, payload, mime)
+
+        def change(state: dict) -> dict:
+            report = self.assigned_report(state, session, report_id)
+            files = list(report.get("reviewAttachments") or [])
+            if len(files) >= MAX_FILES:
+                raise ValueError("一份审阅最多 20 个附件。")
+            files.append(attachment)
+            report["reviewAttachments"] = files
+            report["updatedAt"] = now_iso()
+            return view_for(session, state)
+
+        try:
+            self.send_json(200, mutate(change))
+        except Exception:
+            target.unlink(missing_ok=True)
+            raise
+
+    def remove_review_attachment(self, report_id: str, file_id: str) -> None:
+        session = self.require("manager")
+        if not session:
+            return
+        removed: dict | None = None
+
+        def change(state: dict) -> dict:
+            nonlocal removed
+            report = self.assigned_report(state, session, report_id)
+            kept = []
+            for item in report.get("reviewAttachments") or []:
+                if item.get("id") == file_id:
+                    removed = item
+                else:
+                    kept.append(item)
+            if removed is None:
+                raise ValueError("找不到这个附件。")
+            report["reviewAttachments"] = kept
+            report["updatedAt"] = now_iso()
+            return view_for(session, state)
+
+        result = mutate(change)
+        if removed and removed.get("stored"):
+            (UPLOAD_DIR / Path(str(removed["stored"])).name).unlink(missing_ok=True)
+        self.send_json(200, result)
+
+    def assigned_report(self, state: dict, session: dict, report_id: str) -> dict:
+        report = next((item for item in state["reports"] if item["id"] == report_id), None)
+        if not report or report["employeeId"] not in assigned_ids(state, session):
+            raise ValueError("找不到这份日报。")
+        return report
+
+
+def store_upload(filename: str, payload: bytes, mime: str) -> tuple[dict, Path]:
+    if not payload:
+        raise ValueError("请选择一个文件。")
+    if len(payload) > MAX_BYTES:
+        raise ValueError("文件太大。单个文件不能超过 100MB。")
+    stored = secrets.token_hex(16) + safe_ext(filename)
+    target = UPLOAD_DIR / stored
+    target.write_bytes(payload)
+    attachment = {
+        "id": secrets.token_hex(8),
+        "name": display_name(filename),
+        "mime": mime or "application/octet-stream",
+        "size": len(payload),
+        "url": f"/uploads/{stored}",
+        "stored": stored,
+    }
+    return attachment, target
 
 
 def one_file(body: bytes, content_type: str) -> tuple[str, bytes, str]:

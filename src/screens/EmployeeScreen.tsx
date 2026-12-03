@@ -2,7 +2,7 @@ import { useId, useState, type CSSProperties, type FormEvent } from 'react'
 import { AttachmentList } from '../attachments'
 import { formatDayLong, formatStamp, todayShanghai } from '../date'
 import { employeeReports, findReport, isLocked } from '../model'
-import type { AppData, Report, ReportDraft } from '../types'
+import type { AppData, Attachment, Report, ReportDraft } from '../types'
 import { PasswordCard } from './PasswordCard'
 import { ReportCalendar } from './ReportCalendar'
 
@@ -81,6 +81,7 @@ function PastDay({ day, today, report }: { day: string; today: string; report: R
       <AttachmentList items={report.attachments} />
       <div className="read" data-testid="past-review">
         <h3>上级审阅</h3>
+        <ReviewFiles items={report.reviewAttachments} />
         {report.reviewedAt ? (
           report.review ? (
             <p className="quote">{report.review}</p>
@@ -253,11 +254,20 @@ function ReportForm({
         )}
       </div>
 
-      {todayReport?.reviewedAt ? (
-        <div className="read">
+      {todayReport?.reviewedAt || (todayReport?.reviewAttachments.length ?? 0) > 0 ? (
+        <div className="read" data-testid="today-review">
           <h3>上级审阅</h3>
-          {todayReport.review ? <p className="quote">{todayReport.review}</p> : <p className="muted">已审阅，评语为空。</p>}
-          <p className="hint">审阅于 {formatStamp(todayReport.reviewedAt)}</p>
+          {todayReport?.reviewedAt ? (
+            todayReport.review ? (
+              <p className="quote">{todayReport.review}</p>
+            ) : (
+              <p className="muted">已审阅，评语为空。</p>
+            )
+          ) : (
+            <p className="muted">上级还没写评语。</p>
+          )}
+          {todayReport ? <ReviewFiles items={todayReport.reviewAttachments} /> : null}
+          {todayReport?.reviewedAt ? <p className="hint">审阅于 {formatStamp(todayReport.reviewedAt)}</p> : null}
         </div>
       ) : (
         <p className="hint stay">上级审阅由上级填写。还没审阅时，这里是空的。</p>
@@ -283,6 +293,15 @@ function ReportForm({
         </p>
       ) : null}
     </form>
+  )
+}
+
+function ReviewFiles({ items }: { items: Attachment[] }) {
+  if (items.length === 0) return null
+  return (
+    <div data-testid="review-attachments">
+      <AttachmentList items={items} />
+    </div>
   )
 }
 
